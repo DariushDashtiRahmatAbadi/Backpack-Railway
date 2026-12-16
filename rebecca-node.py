@@ -18,12 +18,21 @@ Variables:
                          With a Railway TCP Proxy the log then says, a few seconds after the start,
                          whether the node can be reached through it (OK, or NOT REACHABLE and why).
 
+The other way round (rebecca-node 1.10.0 with panel 1.11.0): the node connects to the panel. A node
+the panel already reaches only needs "Node to master" chosen in the panel. A node the panel cannot
+reach needs these two:
+    REBECCA_NODE_TO_MASTER     true: print this node's public certificate in the log, to paste into
+                               the node's settings in the panel.
+    REBECCA_CONTROL_BOOTSTRAP  the whole bootstrap file the panel then offers for download.
+
 Everything the node keeps is under /var/lib/rebecca-node, a link to /etc/x-ui/rebecca-node.
 """
+import json
 import os
 import re
 import socket
 import ssl
+import subprocess
 import sys
 import time
 
@@ -31,6 +40,9 @@ DATA = "/var/lib/rebecca-node"
 CERT = DATA + "/ssl_cert.pem"   # these two are also the node's default paths
 KEY = DATA + "/ssl_key.pem"
 SPOOL = DATA + "/usage-spool.json"   # usage not yet taken by the panel, and its numbering
+BOOTSTRAP = DATA + "/control-bootstrap.json"   # how to reach the panel (REBECCA_CONTROL_BOOTSTRAP)
+TRANSPORT = DATA + "/control-transport.json"   # written by the node: who connects to whom
+PANEL_CORE = DATA + "/xray-core/xray"          # an Xray core installed from the panel
 NODE_BIN = "/opt/rebecca/node/rebecca-node"
 NODE_VERSION_FILE = "/opt/rebecca/node/VERSION"
 XRAY_DIR = "/opt/rebecca/xray"
@@ -108,7 +120,8 @@ def seed_usage_numbers():
     it has seen from this node and does not add the traffic of a repeated one, so a node that lost
     its data (no volume, or a new one) and began at 1 again would go uncounted. The time in
     milliseconds is above every earlier number. The node reads this JSON form of the file and then
-    rewrites it in its own."""
+    rewrites it in its own. rebecca-node 1.10.0 also puts a random part into each report's number,
+    so this matters for an image built with an older node."""
     if os.path.isfile(SPOOL) and os.path.getsize(SPOOL) > 0:
         return
     write_private(SPOOL + ".new", '{"next_batch": %d}\n' % int(time.time() * 1000))
@@ -156,16 +169,111 @@ def node_port():
     return port
 
 
-def wants_public():
-    value = os.environ.get("REBECCA_NODE_PUBLIC", "").strip().strip("\"'").strip().lower()
+def switch(name):
+    """True or False for an on/off variable (empty is off), None for any other value."""
+    value = os.environ.get(name, "").strip().strip("\"'").strip().lower()
     if value in ("", "0", "false", "no", "off"):
         return False
     if value in ("1", "true", "yes", "on"):
         return True
-    give_up("NOT STARTED: REBECCA_NODE_PUBLIC must be true or false.")
+    return None
 
 
-def how_to_connect(public, port):
+def wants_public():
+    public = switch("REBECCA_NODE_PUBLIC")
+    if public is None:
+        give_up("NOT STARTED: REBECCA_NODE_PUBLIC must be true or false.")
+    return public
+
+
+def save_bootstrap():
+    """Saves REBECCA_CONTROL_BOOTSTRAP and returns its path for the node, or None. A wrong value is
+    only reported: a node that already works must not stop because of it."""
+    text = os.environ.get("REBECCA_CONTROL_BOOTSTRAP", "").strip()
+    if not text:
+        return None
+    try:
+        profile = json.loads(text)
+        valid = (profile["direction"] == "node_to_master" and int(profile["generation"]) > 0
+                 and ":" in profile["masterEndpoint"]
+                 and "BEGIN CERTIFICATE" in profile["masterTrustPem"])
+    except (ValueError, KeyError, TypeError):
+        valid = False
+    if not valid:
+        say("NOTE: REBECCA_CONTROL_BOOTSTRAP is ignored: it is not the whole bootstrap file of a "
+            "node-to-master node. Download it again from the node's settings in your Rebecca panel.")
+        return None
+    write_private(BOOTSTRAP + ".new", text + "\n")
+    os.replace(BOOTSTRAP + ".new", BOOTSTRAP)
+    return BOOTSTRAP
+
+
+def panel_endpoint(bootstrap):
+    """(host, port, through a proxy) of the panel when the node connects to it, else None. The newest
+    of what the node has saved and of the bootstrap counts, as it does for the node."""
+    profiles = []
+    try:
+        with open(TRANSPORT) as f:
+            state = json.load(f)
+        profiles += [(p, p.get("master_endpoint")) for p in
+                     (state.get("active"), state.get("pending")) if p]
+    except (OSError, ValueError, AttributeError):
+        pass
+    if bootstrap:
+        with open(bootstrap) as f:
+            p = json.load(f)
+        profiles.append((p, p.get("masterEndpoint")))
+    if not profiles:
+        return None
+    newest, endpoint = max(profiles, key=lambda item: int(item[0].get("generation", 0)))
+    if newest.get("direction") != "node_to_master" or not endpoint:
+        return None
+    host, _, port = endpoint.rpartition(":")
+    if not port.isdigit():
+        return None
+    return host.strip("[]"), int(port), bool((newest.get("proxy") or {}).get("type"))
+
+
+def show_certificate():
+    """The public half of the key the node proves itself to the panel with (the private half
+    stays in the volume). The panel asks for it before it offers the bootstrap file."""
+    try:
+        out = subprocess.run([NODE_BIN, "--control-certificate"], cwd=DATA, timeout=30,
+                             env={"REBECCA_DATA_DIR": DATA}, capture_output=True, text=True,
+                             check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as err:
+        say("NOTE: the node could not print its certificate: %s" % err)
+        return
+    say("REBECCA_NODE_TO_MASTER is on; this node's public certificate is below. If the panel does "
+        "not have it yet: edit the node in the panel, choose 'Node to master', paste it (if the "
+        "panel holds an older one, press 'Revoke reverse identity' first), save, download the "
+        "bootstrap, and put its whole content in REBECCA_CONTROL_BOOTSTRAP.")
+    print(out, flush=True)
+
+
+def notes():
+    """Things that change what this deploy does, said once at each start."""
+    if os.path.isfile(PANEL_CORE):
+        try:
+            version = subprocess.run([PANEL_CORE, "version"], timeout=20, capture_output=True,
+                                     text=True).stdout.split()[1]
+        except (OSError, subprocess.SubprocessError, IndexError):
+            version = "of an unknown version"
+        say("NOTE: an Xray core installed from the panel is in the volume (%s): the node uses it "
+            "instead of the image's." % version)
+    if (os.environ.get("RAILWAY_ENVIRONMENT_ID")
+            and not os.environ.get("RAILWAY_DEPLOYMENT_DRAINING_SECONDS")):
+        say("NOTE: unless the service has a draining time, Railway kills the old deployment at "
+            "once and the usage the panel has not read yet is lost. Add the variable "
+            "RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30.")
+
+
+def how_to_connect(public, port, panel):
+    if panel:
+        say("This node is set to connect to your panel itself, at %s:%d: nothing has to be "
+            "forwarded or published for the panel. Your users' inbound ports still have to be "
+            "reachable." % panel[:2])
+        return
     # Railway sets these three when the service has a TCP Proxy.
     proxied, domain, outer = (os.environ.get("RAILWAY_TCP_" + name, "")
                               for name in ("APPLICATION_PORT", "PROXY_DOMAIN", "PROXY_PORT"))
@@ -215,22 +323,32 @@ def answers_tls(host, port):
         raw.close()
 
 
-def watch(port, domain, outer, proxied):
-    """Say, in the log, whether the node can be reached through the Railway TCP Proxy. It runs
-    beside the node for a few minutes, from inside the container."""
+def claim_watch():
+    """Makes this process the one that reports. Returns a check of whether it still is: a newer
+    start of the node has its own."""
     me = str(os.getpid())
     with open(WATCH_FILE, "w") as f:
         f.write(me)
+
+    def current():
+        try:
+            with open(WATCH_FILE) as f:
+                return f.read().strip() == me
+        except OSError:
+            return False
+    return current
+
+
+def watch(port, domain, outer, proxied):
+    """Say, in the log, whether the node can be reached through the Railway TCP Proxy. It runs
+    beside the node for a few minutes, from inside the container."""
+    current = claim_watch()
     address = "%s:%s" % (domain, outer)
     started = time.time()
     time.sleep(8)
     told = None
     while time.time() - started < WATCH_SECONDS:
-        try:
-            with open(WATCH_FILE) as f:
-                if f.read().strip() != me:    # a newer start of the node has its own check
-                    return
-        except OSError:
+        if not current():
             return
         local = answers_tls("127.0.0.1", port)
         if local is not None:
@@ -259,8 +377,29 @@ def watch(port, domain, outer, proxied):
         time.sleep(WATCH_EVERY)
 
 
-def start_watch(port, domain, outer, proxied):
-    """Starts watch() as a process of its own, which the node's exec does not replace."""
+def watch_panel(host, port):
+    """Say, in the log, whether the panel's listener for nodes can be reached: the node itself
+    does not log a connection that fails."""
+    current = claim_watch()
+    time.sleep(8)
+    started = time.time()
+    told = None
+    while time.time() - started < WATCH_SECONDS and current():
+        result = answers_tls(host, port)
+        if result is None:
+            say("OK: the panel's listener for nodes answers at %s:%d. If the node does not turn "
+                "Connected, use 'Test saved connection' in the panel." % (host, port))
+            return
+        if told != result:
+            told = result
+            say("NOT REACHABLE: the panel's listener for nodes at %s:%d (%s). Open that TCP port "
+                "on the panel's server, and see System > Settings > Nodes in the panel."
+                % (host, port, result))
+        time.sleep(WATCH_EVERY)
+
+
+def start_watch(check, *args):
+    """Starts check(*args) as a process of its own, which the node's exec does not replace."""
     child = os.fork()
     if child:
         os.waitpid(child, 0)
@@ -271,7 +410,7 @@ def start_watch(port, domain, outer, proxied):
             os._exit(0)
         devnull = os.open(os.devnull, os.O_RDONLY)
         os.dup2(devnull, 0)
-        watch(port, domain, outer, proxied)
+        check(*args)
     except BaseException:
         pass
     finally:
@@ -283,6 +422,8 @@ def run():
     public = wants_public()
     host = "0.0.0.0" if public else "127.0.0.1"
     prepare()
+    bootstrap = save_bootstrap()
+    panel = panel_endpoint(bootstrap)
     with open(NODE_VERSION_FILE) as f:
         version = f.read().strip()
     # A clean environment on purpose: a stray SSL_CERT_FILE or XRAY_* variable would change
@@ -300,13 +441,24 @@ def run():
         XRAY_ASSETS_PATH=XRAY_DIR,
         NODE_VERSION=version,
     )
+    if bootstrap:
+        env["REBECCA_CONTROL_BOOTSTRAP"] = bootstrap
     say("starting rebecca-node %s on %s:%d" % (version, host, port))
-    how_to_connect(public, port)
+    notes()
+    to_master = switch("REBECCA_NODE_TO_MASTER")
+    if to_master is None:
+        say("NOTE: REBECCA_NODE_TO_MASTER must be true or false; taken as false.")
+    if to_master:
+        show_certificate()
+    how_to_connect(public, port, panel)
     proxied, domain, outer = (os.environ.get("RAILWAY_TCP_" + name, "")
                               for name in ("APPLICATION_PORT", "PROXY_DOMAIN", "PROXY_PORT"))
-    if public and domain and re.fullmatch(r"[0-9]{1,5}", outer):
-        sys.stdout.flush()
-        start_watch(port, domain, outer, proxied)
+    sys.stdout.flush()
+    if panel:
+        if not panel[2]:    # behind a proxy only the node can say whether it gets through
+            start_watch(watch_panel, *panel[:2])
+    elif public and domain and re.fullmatch(r"[0-9]{1,5}", outer):
+        start_watch(watch, port, domain, outer, proxied)
     os.execve(NODE_BIN, [NODE_BIN], env)
 
 

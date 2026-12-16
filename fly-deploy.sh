@@ -23,6 +23,8 @@
 #                     keeps the value; to switch back, deploy with XRAY_PANEL=sanaei.
 #   REBECCA_NODE_BUNDLE  Rebecca only: the "Node install bundle" from the Rebecca panel, e.g.
 #                     REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
+#   REBECCA_NODE_TO_MASTER, REBECCA_CONTROL_BOOTSTRAP
+#                     Rebecca only, optional: the node connects to the panel (see the README).
 #   FLY_APP_NAME      app name: lowercase letters, digits and dashes, unique on all of Fly.io
 #                     (in GitHub Actions the default is backpack-<repository owner>)
 #   FLY_REGION        Fly region code (default: fra; an app that already has machines keeps their region)
@@ -132,10 +134,13 @@ fi
 if [ -n "${REBECCA_NODE_BUNDLE:-}" ]; then
     REBECCA_NODE_BUNDLE=$(printf '%s' "$REBECCA_NODE_BUNDLE" | tr -d '\r' | tr '\n' ' ')
 fi
+if [ -n "${REBECCA_CONTROL_BOOTSTRAP:-}" ]; then
+    REBECCA_CONTROL_BOOTSTRAP=$(printf '%s' "$REBECCA_CONTROL_BOOTSTRAP" | tr -d '\r' | tr '\n' ' ')
+fi
 secrets=()
 set_names=()   # only these are printed: a value may hold a private key
 for name in TUNNEL_LINK TEST_LINK TUNNEL_NAME TUNNEL_HOST PANEL_PATH PANEL_PASSWORD \
-            XRAY_PANEL REBECCA_NODE_BUNDLE; do
+            XRAY_PANEL REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP; do
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); set_names+=("$name"); fi
 done
 say "Setting secrets: $(IFS=,; printf '%s' "${set_names[*]}")"

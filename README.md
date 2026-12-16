@@ -170,7 +170,7 @@ On Fly.io, after **Sync fork** run the *Deploy to Fly.io* workflow again (or set
 
 ## Variables
 
-Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANEL_PATH` / `PANEL_PASSWORD`, `XRAY_PANEL` and `REBECCA_NODE_BUNDLE` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), `BACKPACK_VERSION` is a build argument, and `PANEL_PORT` must match `internal_port` in `fly.toml`.
+Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANEL_PATH` / `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), `BACKPACK_VERSION` is a build argument, and `PANEL_PORT` must match `internal_port` in `fly.toml`.
 
 | Variable | Required? | Default | Description |
 |---|---|---|---|
@@ -189,6 +189,8 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANE
 | `REBECCA_NODE_BUNDLE` | In node mode | empty | The **Node install bundle** your Rebecca panel gives for this node, whole: certificate and private key. See [Setting up the Rebecca node](#setting-up-the-rebecca-node). **Keep it secret.** |
 | `REBECCA_NODE_PORT` | No | `62050` | Node mode only. The port the node listens on: the one the panel connects to, the one a Railway TCP Proxy must point at, the one the tunnel forwards to. A number from `1` to `65535`; not `62051` (Xray's API, used by the node itself) and not `PANEL_PORT` |
 | `REBECCA_NODE_PUBLIC` | No | `false` | Node mode only. `true`: the panel connects to the node's port directly, without the tunnel. See [Connecting directly](#connecting-directly-without-the-tunnel-railway) |
+| `REBECCA_NODE_TO_MASTER` | No | `false` | Node mode only, needed only if the panel cannot reach the node at all. `true`: print the node's public certificate in the log. See [Node to master](#node-to-master-the-node-connects-to-the-panel) |
+| `REBECCA_CONTROL_BOOTSTRAP` | No | empty | Node mode only. The whole bootstrap file downloaded from your panel: how the node reaches the panel by itself. It may hold a proxy password; keep it secret |
 
 - An invalid `PANEL_*` value is ignored and the reason is printed in the log.
 - If you leave `PANEL_PATH` or `PANEL_PASSWORD` unset, a **new value is generated on every deploy or restart** and printed once in the log (on Fly.io: `fly logs`), between two `=====` lines.
@@ -220,7 +222,7 @@ One variable picks what the container runs next to the tunnel. Change it and dep
 
 ### Setting up the Rebecca node
 
-You need a working Rebecca panel. **The panel connects to the node** (not the other way round), here through the same tunnel:
+You need a working Rebecca panel, **v1.11.0** for this version of the node ([update both together](#updating-rebecca-and-the-node)). By default **the panel connects to the node**, here through the same tunnel (the other way round: [Node to master](#node-to-master-the-node-connects-to-the-panel)):
 
 ```text
  Rebecca panel (Iran) ─▶ Iran 127.0.0.1:62060 ═ BackPack tunnel ═▶ container 127.0.0.1:62050  rebecca-node
@@ -279,7 +281,7 @@ bash fly-deploy.sh        # together with TUNNEL_LINK and PANEL_*, as in the Fly
 
 ```text
 [rebecca-node] install bundle taken from REBECCA_NODE_BUNDLE
-[rebecca-node] starting rebecca-node 1.8.0 on 127.0.0.1:62050
+[rebecca-node] starting rebecca-node 1.10.0 on 127.0.0.1:62050
 ```
 
 and the node in your panel should turn **Connected** (if it does not after a minute or two, press "Reconnect" and see [Troubleshooting](#troubleshooting)).
@@ -300,7 +302,7 @@ REBECCA_NODE_PUBLIC=true
 3. The log repeats them:
 
 ```text
-[rebecca-node] starting rebecca-node 1.8.0 on 0.0.0.0:62050
+[rebecca-node] starting rebecca-node 1.10.0 on 0.0.0.0:62050
 [rebecca-node] In your Rebecca panel give this node the address xxxx.proxy.rlwy.net and the control port 11105.
 ```
 
@@ -318,6 +320,31 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - **This only connects the panel to the node.** Your users must reach the inbound from outside too. On Railway that means an HTTP domain whose target port is the inbound's port, a WebSocket inbound listening on `0.0.0.0`, and port `443` with TLS in the host. This path has not been tested yet.
 - These steps are for Railway. On Fly.io a separate TCP service in `fly.toml` is needed, which this repository does not set up.
 
+### Node to master: the node connects to the panel
+
+With panel `v1.11.0` the node can open the management connection itself, so the panel no longer has to reach it. This replaces only the panel's connection to the node: **your users' traffic still needs the tunnel** (or a public route to the inbound).
+
+**On the panel's server** open TCP `62443` for the node. The panel needs a TLS certificate and its address for this: **System → Settings → Nodes** shows whether the listener is ready.
+
+**If the panel already reaches the node** (through the tunnel, for example), nothing changes here: edit the node in the panel, set **Connection direction** to **Node to master**, leave the certificate field empty and save. The node enrols by itself and remembers it in the volume. After it shows Connected you can remove `127.0.0.1:62060=127.0.0.1:62050` from the tunnel's Forwarded Ports (not your users' ports).
+
+**If the panel cannot reach the node at all:**
+
+1. Add the node in the panel and set `REBECCA_NODE_BUNDLE` as above.
+2. Add the variable `REBECCA_NODE_TO_MASTER=true`. The deploy log prints the node's public certificate.
+3. In the panel, edit the node: **Node to master**, paste that certificate (from `-----BEGIN` to `-----END`) and save.
+4. Press **Download node bootstrap** and put the whole file in the variable `REBECCA_CONTROL_BOOTSTRAP`. Deploy.
+
+The log then says `This node is set to connect to your panel itself, at …` and `OK: the panel's listener for nodes answers at …`, or `NOT REACHABLE …` with the reason. Keep the volume: the node's identity is in it. Without the volume the node has a new certificate: in the panel press **Revoke reverse identity** on this node, then do steps 3 and 4 again with the new one.
+
+The panel does not let you change its listener's address, port or trust while a node uses **Node to master**. Set the node back to **Master to node** first (it needs the Forwarded Port again), make the change, then switch it again.
+
+### Updating Rebecca and the node
+
+- **Update the panel to `v1.11.0` together with this project** (the Rebecca developers ask for it). **Back up the panel's database first:** the update changes its schema and going back is not supported.
+- A deploy of this project brings the new node. A node that is already in your panel keeps its certificate, settings and usage: nothing to add.
+- A quick test here showed node `v1.10.0` also works with panel `v1.9.5`; do not rely on it for long.
+
 ### Notes on the node
 
 - **Do not turn on `Real client IP` (PROXY protocol) on the tunnel that carries the node's port.** The panel can no longer connect to the node. So with this tunnel Xray does not see users' real IP addresses.
@@ -325,12 +352,13 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - The bundle is saved in the volume. While the variable is set, its value is what is used. If you generate a new certificate for the node in the panel, update the variable and deploy again.
 - **The bundle contains a private key**; treat it like a password.
 - If the panel is unreachable, the node keeps working with its last configuration (after a restart too, given the volume).
-- The panel reads users' traffic from the node every few seconds. While the node stays up, traffic made during a panel outage is kept and counted later; but **if the node restarts or is redeployed, traffic the panel has not read yet is not counted** (rebecca-node does not save it when it stops).
-- A node that starts without saved data (no volume, or a new one) numbers its usage reports from the current time. Otherwise the numbers would start at `1` again and the Rebecca panel would not count the new traffic.
-- Per-user speed and IP limits, and non-Xray protocols (OpenVPN, WireGuard, …), are **not expected to work** inside the container: they need firewall rights and kernel features. These, and updating the Xray core from the panel, have not been tested.
+- The panel reads users' traffic from the node every few seconds. Traffic made during a panel outage is kept and counted later. When the node is stopped or redeployed it saves the usage not yet read, **if the platform gives it time**: on Railway add the variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` (without it Railway kills the old deployment at once); `fly.toml` here already allows 30 seconds. A crash or a forced kill can still lose the last seconds. All of this needs the volume.
+- A node that starts without saved data (no volume, or a new one) does not repeat earlier usage report numbers, so the Rebecca panel counts its traffic.
+- Per-user speed and IP limits, and non-Xray protocols (OpenVPN, WireGuard, …), are **not expected to work** inside the container: they need firewall rights and kernel features. These have not been tested.
 - The node's **Restart service** button in the panel works: the node runs the `rebecca-node` command of this container, which restarts the node program (a few seconds; the panel reconnects by itself). On a panel with nothing else going on, a second press can be ignored: the panel gives it the number of the one before and the node, which remembers the numbers it has seen, answers from memory without restarting. Make any other change in the panel first, or run `rebecca-node restart` in the container's shell. **Update service** changes nothing: the node is part of the image, and the log says so. To use another version, deploy again (see below). Do **not** use **Reboot host**; it expects a normal server.
 - The same command works in the container's shell: `rebecca-node status`, `restart`, `down`, `up`, `version`.
-- Versions are pinned: rebecca-node `v1.8.0` and Xray `v26.5.9` (tested with panel `v1.9.5`). To change them, edit the `Dockerfile` and the checksums in `rebecca.sha256`.
+- Versions are pinned: rebecca-node `v1.10.0` and Xray `v26.11.9` (tested with panel `v1.11.0`). To change them, edit the `Dockerfile` and the checksums in `rebecca.sha256`.
+- If you once updated the Xray core **from the panel**, that copy is in the volume and is used instead of the image's (the log says so).
 
 ---
 
@@ -544,6 +572,8 @@ fly machine list                                     # must show exactly ONE mac
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_PORT …` | The variable is not a number from `1` to `65535`, or it is `62051` or the same as `PANEL_PORT`. Fix or remove it (empty means `62050`) |
 | `[rebecca-node] NOT REACHABLE through the Railway TCP Proxy …` | The proxy accepts the connection but nothing answers behind it (`connected, but the connection was closed without a TLS answer`), although the node answers inside the container. Check that the TCP Proxy's port is the node's port, that no `PORT` variable sends it elsewhere, and deploy again after changing the proxy |
 | `[rebecca-node] NOTE: the Railway TCP Proxy points at port …` | The TCP Proxy and the node disagree on the port. Make the proxy's port the node's port (or set `REBECCA_NODE_PORT` to the proxy's) and deploy again |
+| `[rebecca-node] NOT REACHABLE: the panel's listener for nodes …` | Node to master: open TCP `62443` (or your custom port) in the panel server's firewall, and check the address and certificate in **System → Settings → Nodes** |
+| `[rebecca-node] NOTE: REBECCA_CONTROL_BOOTSTRAP is ignored` | The text is not the whole bootstrap file. Download it again from the node's edit page and paste all of it |
 | In the panel: `context deadline exceeded` or `Connection reset by peer`, with `REBECCA_NODE_PUBLIC=true` | The address and port in the panel must be the TCP Proxy's **outside** ones (`xxxx.proxy.rlwy.net` and `11105`), not the node's port and not the HTTP domain (`….up.railway.app`, which cannot carry the node's connection). The proxy's port must be the node's port, and you must deploy again after changing it. The log line `give this node the address …` shows the right values |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE cannot be used` | The text is incomplete. Paste both blocks, `CERTIFICATE` and `PRIVATE KEY`, each from its `-----BEGIN` line to its `-----END` line |
 | The node shows an error in the Rebecca panel, such as `node gRPC dial failed … context deadline exceeded` | Check in this order: is the tunnel connected? Is the node's port in Forwarded Ports (`127.0.0.1:62060=127.0.0.1:62050`)? Do the node's address and control port in the panel match it? Is `Real client IP` off? Is `REBECCA_NODE_BUNDLE` the latest bundle of this node? Does the container log show `starting rebecca-node`? Then press "Reconnect" |

@@ -93,8 +93,8 @@ RUN set -eux; \
 # manages, and the Xray it runs. Both are pinned, and rebecca.sha256 holds the checksum of every
 # file downloaded here: to move to another version, change it here and put the new checksums in
 # that file.
-ARG REBECCA_NODE_VERSION=v1.8.0
-ARG REBECCA_XRAY_VERSION=v26.5.9
+ARG REBECCA_NODE_VERSION=v1.10.0
+ARG REBECCA_XRAY_VERSION=v26.11.9
 COPY rebecca.sha256 /tmp/rebecca/rebecca.sha256
 RUN set -eux; \
     case "$(uname -m)" in \
@@ -119,7 +119,7 @@ RUN set -eux; \
     ln -s /etc/x-ui/rebecca-node /var/lib/rebecca-node; \
     # Fail the build, not the deploy, if something here cannot run on this image
     /opt/rebecca/xray/xray version; \
-    python3 -c 'import re, ssl'; \
+    python3 -c 'import json, re, ssl, subprocess'; \
     cd /; rm -rf /tmp/rebecca
 
 COPY fake_systemctl.sh /usr/bin/systemctl

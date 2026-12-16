@@ -53,3 +53,5 @@ jobs:
           BACKPACK_VERSION: ${{ vars.BACKPACK_VERSION }}
           XRAY_PANEL: ${{ vars.XRAY_PANEL }}
           REBECCA_NODE_BUNDLE: ${{ secrets.REBECCA_NODE_BUNDLE }}
+          REBECCA_NODE_TO_MASTER: ${{ vars.REBECCA_NODE_TO_MASTER }}
+          REBECCA_CONTROL_BOOTSTRAP: ${{ secrets.REBECCA_CONTROL_BOOTSTRAP }}

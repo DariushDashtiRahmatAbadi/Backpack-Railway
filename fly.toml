@@ -29,7 +29,7 @@
 app = "CHANGE-ME-unique-app-name"
 primary_region = "fra"            # any Fly region code; keep the volume in the same one
 kill_signal = "SIGTERM"           # supervisord stops x-ui and the tunnel cleanly on SIGTERM
-kill_timeout = 15
+kill_timeout = 30
 swap_size_mb = 512
 
 [build]
