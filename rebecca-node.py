@@ -18,7 +18,7 @@ Variables:
                          With a Railway TCP Proxy the log then says, a few seconds after the start,
                          whether the node can be reached through it (OK, or NOT REACHABLE and why).
 
-The other way round (rebecca-node 1.10.0 with panel 1.11.0): the node connects to the panel. A node
+The other way round (rebecca-node 1.10.0 with panel 1.11.0 or newer): the node connects to the panel. A node
 the panel already reaches only needs "Node to master" chosen in the panel. A node the panel cannot
 reach needs these two:
     REBECCA_NODE_TO_MASTER     true: print this node's public certificate in the log, to paste into

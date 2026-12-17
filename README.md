@@ -222,7 +222,7 @@ One variable picks what the container runs next to the tunnel. Change it and dep
 
 ### Setting up the Rebecca node
 
-You need a working Rebecca panel, **v1.11.0** for this version of the node ([update both together](#updating-rebecca-and-the-node)). By default **the panel connects to the node**, here through the same tunnel (the other way round: [Node to master](#node-to-master-the-node-connects-to-the-panel)):
+You need a working Rebecca panel, **v1.11.0 or newer (tested with v1.12.0)** for this version of the node ([update both together](#updating-rebecca-and-the-node)). By default **the panel connects to the node**, here through the same tunnel (the other way round: [Node to master](#node-to-master-the-node-connects-to-the-panel)):
 
 ```text
  Rebecca panel (Iran) ─▶ Iran 127.0.0.1:62060 ═ BackPack tunnel ═▶ container 127.0.0.1:62050  rebecca-node
@@ -322,7 +322,7 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 
 ### Node to master: the node connects to the panel
 
-With panel `v1.11.0` the node can open the management connection itself, so the panel no longer has to reach it. This replaces only the panel's connection to the node: **your users' traffic still needs the tunnel** (or a public route to the inbound).
+With panel `v1.11.0` or newer the node can open the management connection itself, so the panel no longer has to reach it. This replaces only the panel's connection to the node: **your users' traffic still needs the tunnel** (or a public route to the inbound).
 
 **On the panel's server** open TCP `62443` for the node. The panel needs a TLS certificate and its address for this: **System → Settings → Nodes** shows whether the listener is ready.
 
@@ -341,7 +341,7 @@ The panel does not let you change its listener's address, port or trust while a 
 
 ### Updating Rebecca and the node
 
-- **Update the panel to `v1.11.0` together with this project** (the Rebecca developers ask for it). **Back up the panel's database first:** the update changes its schema and going back is not supported.
+- **Update the panel to `v1.12.0` (the latest) together with this project** (the Rebecca developers ask for it). **Back up the panel's database first:** the update changes its schema and going back is not supported.
 - A deploy of this project brings the new node. A node that is already in your panel keeps its certificate, settings and usage: nothing to add.
 - A quick test here showed node `v1.10.0` also works with panel `v1.9.5`; do not rely on it for long.
 
@@ -357,7 +357,7 @@ The panel does not let you change its listener's address, port or trust while a 
 - Per-user speed and IP limits, and non-Xray protocols (OpenVPN, WireGuard, …), are **not expected to work** inside the container: they need firewall rights and kernel features. These have not been tested.
 - The node's **Restart service** button in the panel works: the node runs the `rebecca-node` command of this container, which restarts the node program (a few seconds; the panel reconnects by itself). On a panel with nothing else going on, a second press can be ignored: the panel gives it the number of the one before and the node, which remembers the numbers it has seen, answers from memory without restarting. Make any other change in the panel first, or run `rebecca-node restart` in the container's shell. **Update service** changes nothing: the node is part of the image, and the log says so. To use another version, deploy again (see below). Do **not** use **Reboot host**; it expects a normal server.
 - The same command works in the container's shell: `rebecca-node status`, `restart`, `down`, `up`, `version`.
-- Versions are pinned: rebecca-node `v1.10.0` and Xray `v26.11.9` (tested with panel `v1.11.0`). To change them, edit the `Dockerfile` and the checksums in `rebecca.sha256`.
+- Versions are pinned: rebecca-node `v1.10.0` and Xray `v26.11.9` (tested with panels `v1.11.0` and `v1.12.0`). To change them, edit the `Dockerfile` and the checksums in `rebecca.sha256`.
 - If you once updated the Xray core **from the panel**, that copy is in the volume and is used instead of the image's (the log says so).
 
 ---
