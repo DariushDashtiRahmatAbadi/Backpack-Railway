@@ -2,6 +2,9 @@
 # Creates (once) and deploys the SlipGate app: one machine, one volume, one dedicated IPv4.
 # The dedicated IPv4 is billed monthly. To remove everything: fly apps destroy <app>
 set -euo pipefail
+# CI installs the tool only as `flyctl`; some computers only have `fly`.
+FLY=$(command -v flyctl || command -v fly) || { echo "ERROR: flyctl is not installed" >&2; exit 1; }
+fly() { "$FLY" "$@"; }
 cd "$(dirname "$0")"
 die() { echo "ERROR: $*" >&2; exit 1; }
 APP=${SLIPGATE_APP_NAME:?set SLIPGATE_APP_NAME}

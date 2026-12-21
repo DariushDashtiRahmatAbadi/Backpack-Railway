@@ -3,6 +3,9 @@
 # request through it. Needs no domain delegation. Prints no secret (Actions logs can be public).
 #   test.sh <ip> <app> <domain>
 set -uo pipefail
+# CI installs the tool only as `flyctl`; some computers only have `fly`.
+FLY=$(command -v flyctl || command -v fly) || { echo "ERROR: flyctl is not installed" >&2; exit 1; }
+fly() { "$FLY" "$@"; }
 IP=$1 APP=$2 DOMAIN=$3
 fail() { echo "FAIL: $*"; exit 1; }
 read_file() { fly ssh console --app "$APP" -C "cat $1" 2>/dev/null | tr -d '\r' | grep -v '^Connecting' | tail -n 1; }
