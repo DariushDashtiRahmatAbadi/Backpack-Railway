@@ -40,3 +40,19 @@ echo "PASS: wrong password refused"
 curl -sS -m 180 -x "socks5h://$CREDS@127.0.0.1:7000" -o blob \
     -w 'PASS: downloaded %{size_download} bytes in %{time_total}s\n' \
     'https://speed.cloudflare.com/__down?bytes=200000' || fail "download through the tunnel"
+
+# The path real users take: a public resolver finds this app through your NS record.
+if [ "$DOMAIN" = example.com ]; then
+    echo "SKIP: domain test (set the variable SLIPGATE_DOMAIN to your own domain)"
+    exit 0
+fi
+kill $client 2>/dev/null; wait $client 2>/dev/null
+dnstt-client -udp 8.8.8.8:53 -pubkey "$PUB" "t.$DOMAIN" 127.0.0.1:7000 >client.log 2>&1 &
+client=$!
+sleep 3
+for _ in 1 2 3; do
+    curl -sS -m 120 -o /dev/null -x "socks5h://$CREDS@127.0.0.1:7000" https://api.ipify.org \
+        && { echo "PASS: works through a public resolver (NS delegation is correct)"; exit 0; }
+    sleep 10
+done
+fail "no answer through a public resolver: check the records  A ns.$DOMAIN -> $IP  and  NS t.$DOMAIN -> ns.$DOMAIN"
