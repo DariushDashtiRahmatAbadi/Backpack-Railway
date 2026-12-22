@@ -2,9 +2,6 @@ name: SlipGate on Fly.io (deploy and test)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/slipgate-fly]
-    paths: ["slipgate/**", ".github/workflows/slipgate-fly.yml"]
 
 concurrency:
   group: slipgate-fly
