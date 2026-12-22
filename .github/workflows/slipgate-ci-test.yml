@@ -1,0 +1,65 @@
+name: SlipGate container test (temporary)
+
+on:
+  push:
+    branches: [claude/slipgate-ci-test]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Versions of the test clients.
+      VAYDNS_REF: a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
+      SLIPSTREAM_REF: 7de506b222c83ae97a19a618e33fe26899af1bd5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and start it
+        run: |
+          docker build -t slipgate slipgate
+          docker run -d --name sg --network host -e SLIPGATE=true -e SLIPGATE_DOMAIN=example.com \
+              -e SLIPGATE_LISTEN=127.0.0.3:5353 slipgate
+          sleep 8
+          docker ps -a
+          docker logs sg 2>&1 | grep -v slipnet://
+          mkdir -p ~/clients
+          printf '#!/bin/sh\nfor a; do last=$a; done\nexec docker exec sg $last\n' > ~/clients/flyctl
+          chmod +x ~/clients/flyctl
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Cache the slipstream test client
+        id: slipstream
+        uses: actions/cache@v4
+        with:
+          path: ~/clients/slipstream-client
+          key: slipstream-client-${{ runner.os }}-${{ env.SLIPSTREAM_REF }}
+      - name: Build the slipstream test client
+        if: steps.slipstream.outputs.cache-hit != 'true'
+        run: |
+          git clone -q https://github.com/Mygod/slipstream-rust /tmp/slipstream
+          cd /tmp/slipstream
+          git checkout -q "$SLIPSTREAM_REF"
+          git submodule update --init --recursive -q
+          cargo build --release -p slipstream-client
+          mkdir -p ~/clients && cp target/release/slipstream-client ~/clients/
+      - name: Build the other test clients
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass >/dev/null
+          mkdir -p ~/clients
+          GOBIN=$HOME/clients go install www.bamsoftware.com/git/dnstt.git/dnstt-client@latest
+          git clone -q https://github.com/net2share/vaydns /tmp/vaydns
+          (cd /tmp/vaydns && git checkout -q "$VAYDNS_REF" && go build -o ~/clients/vaydns-client ./vaydns-client)
+          (cd slipgate/test/soarfwd && go mod tidy && go build -o ~/clients/soarfwd .)
+          echo "$HOME/clients" >> "$GITHUB_PATH"
+      - name: Test every tunnel
+        run: SLIPGATE_TEST_DNS_PORT=5353 bash slipgate/test.sh 127.0.0.3 local example.com
+      - name: Memory use and container log
+        if: always()
+        run: |
+          docker stats --no-stream sg
+          docker logs sg 2>&1 | grep -v slipnet:// | grep -iE 'error|warn|stopped' | tail -n 30 || true
