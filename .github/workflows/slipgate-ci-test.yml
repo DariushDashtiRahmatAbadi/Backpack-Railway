@@ -20,8 +20,8 @@ jobs:
       - name: Build the image and start it
         run: |
           docker build -t slipgate slipgate
-          docker run -d --name sg --network host -e SLIPGATE=true -e SLIPGATE_DOMAIN=example.com \
-              -e SLIPGATE_LISTEN=127.0.0.3:5353 slipgate
+          docker run -d --name sg -p 127.0.0.1:5353:5353/udp -p 127.0.0.1:443:443 -e SLIPGATE=true -e SLIPGATE_DOMAIN=example.com \
+              -e SLIPGATE_LISTEN=0.0.0.0:5353 slipgate
           sleep 8
           docker ps -a
           docker logs sg 2>&1 | grep -v slipnet://
@@ -57,7 +57,7 @@ jobs:
           (cd slipgate/test/soarfwd && go mod tidy && go build -o ~/clients/soarfwd .)
           echo "$HOME/clients" >> "$GITHUB_PATH"
       - name: Test every tunnel
-        run: SLIPGATE_TEST_DNS_PORT=5353 bash slipgate/test.sh 127.0.0.3 local example.com
+        run: SLIPGATE_TEST_DNS_PORT=5353 bash slipgate/test.sh 127.0.0.1 local example.com
       - name: Memory use and container log
         if: always()
         run: |
