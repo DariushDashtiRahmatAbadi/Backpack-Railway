@@ -227,10 +227,13 @@ slipgate users configs </dev/null 2>&1 | while IFS= read -r line; do
     printf '%s\n' "$line"
 done || say "WARNING: could not print the client configs."
 
+declare -A names
 for c in "${commands[@]}"; do
     # shellcheck disable=SC2086 # every part was validated above and has no spaces
     $c &
+    names[$!]=$(cut -d' ' -f1-3 <<<"$c")
 done
 # If any of them stops, stop the container so the platform restarts it.
-wait -n || true
-die "a process stopped."
+status=0
+wait -n -p stopped || status=$?
+die "a process stopped (exit $status): ${names[${stopped:-0}]:-unknown}"
