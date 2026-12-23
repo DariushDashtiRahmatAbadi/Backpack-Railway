@@ -17,14 +17,15 @@ jobs:
       SLIPSTREAM_REF: 7de506b222c83ae97a19a618e33fe26899af1bd5
     steps:
       - uses: actions/checkout@v4
-      - name: Build the image and start it
+      - name: Build the whole image and start it
         run: |
-          docker build -t slipgate slipgate
-          docker run -d --name sg -p 127.0.0.1:5353:5353/udp -p 127.0.0.1:443:443 -e SLIPGATE=true -e SLIPGATE_DOMAIN=example.com \
-              -e SLIPGATE_LISTEN=0.0.0.0:5353 slipgate
-          sleep 8
+          docker build -t bp .
+          docker run -d --name sg --privileged -v xui:/etc/x-ui -p 127.0.0.1:5353:5353/udp -p 127.0.0.1:443:8444 \
+              -e SLIPGATE_DOMAIN=example.com -e SLIPGATE_LISTEN=0.0.0.0:5353 -e PANEL_PASSWORD=ci-test-password bp
+          sleep 25
           docker ps -a
           docker logs sg 2>&1 | grep -v slipnet://
+          docker exec sg supervisorctl status
           mkdir -p ~/clients
           printf '#!/bin/sh\nfor a; do last=$a; done\nexec docker exec sg $last\n' > ~/clients/flyctl
           chmod +x ~/clients/flyctl
@@ -58,6 +59,20 @@ jobs:
           echo "$HOME/clients" >> "$GITHUB_PATH"
       - name: Test every tunnel
         run: SLIPGATE_TEST_DNS_PORT=5353 bash slipgate/test.sh 127.0.0.1 local example.com
+      - name: SlipGate users cannot reach the panels
+        run: |
+          docker exec sg curl -sS -m 10 -o /dev/null -w 'root reaches 3x-ui: %{http_code}\n' http://127.0.0.1:2053/
+          for u in sgrun user1; do
+              for port in 2053 7777; do
+                  if docker exec sg chroot /opt/slipgate setpriv --reuid=$u --regid=sgrun --clear-groups \
+                        bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then echo "FAIL: $u reaches $port"; exit 1; fi
+                  echo "PASS: $u cannot reach $port"
+              done
+          done
+          creds=$(docker exec sg cat /etc/x-ui/slipgate/creds)
+          if curl -sS --noproxy '' -m 15 -o /dev/null -x "https://$creds@example.com:443" --proxy-insecure \
+                --resolve example.com:443:127.0.0.1 -p http://127.0.0.1:2053/; then echo "FAIL: naive reaches 3x-ui"; exit 1; fi
+          echo "PASS: NaiveProxy cannot reach 3x-ui"
       - name: Memory use and container log
         if: always()
         run: |

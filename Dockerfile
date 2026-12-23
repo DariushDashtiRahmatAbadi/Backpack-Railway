@@ -15,7 +15,37 @@ RUN set -eux; \
     done; \
     cp -L "/lib/$M/$LD" "/out$LD_DIR/$LD"
 
-# Stage 2 - the image that runs.
+# SlipGate (optional, Fly.io only: its DNS tunnels need UDP 53). https://github.com/anonvector/slipgate
+# (AGPL-3.0). Its programs need a Debian userland (slipstream-server: glibc and OpenSSL 3), so it is
+# built as one here and runs chrooted in /opt/slipgate, in the same container and app as BackPack.
+FROM debian:bookworm-slim AS slipgate
+
+ARG SLIPGATE_VERSION=v1.6.8
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl openssl openssh-server libssl3 \
+    && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
+    && useradd -r -M -U -s /usr/sbin/nologin sgrun \
+    && mkdir -p /data \
+    && { [ "$(dpkg --print-architecture)" = amd64 ] || exit 0; } \
+    && B="https://github.com/anonvector/slipgate/releases/download/${SLIPGATE_VERSION}" \
+    && cd /usr/local/bin \
+    && for f in slipgate dnstt-server vaydns-server slipstream-server caddy-naive; do \
+           curl -fsSL -o "$f" "$B/$f-linux-amd64" || exit 1; \
+       done \
+    && printf '%s  %s\n' \
+           fa92109a566b62d31e1af17984281abc6b30e16af42d06fef472e9badf936fc5 slipgate \
+           c5e627b03e1e79329450833adcd52cf907d8102fd9d2498a2ffbdee1d69ff02f dnstt-server \
+           9a6efbd0764ea1f9da199b1b16eb6f536c2a53700d4d5255bd8ea20203737b7e vaydns-server \
+           d0254a986e7841cc1555fec459db6df562dd24c1186af6656c20a4a90d9e11ef slipstream-server \
+           88099ffd284666727b1d3e8224320e9190e1171932f9c3a5e871dc2f67380fef caddy-naive \
+           | sha256sum -c - \
+    && chmod 0755 slipgate dnstt-server vaydns-server slipstream-server caddy-naive
+
+COPY slipgate/entrypoint.sh /entrypoint.sh
+RUN chmod 0755 /entrypoint.sh
+
+# The image that runs.
 FROM ghcr.io/mhsanaei/3x-ui:latest
 
 # The base image brings the Sanaei panel (3x-ui). The Rebecca node is added below, and the
@@ -30,7 +60,7 @@ FROM ghcr.io/mhsanaei/3x-ui:latest
 # Connection Test needs the real ones of: the GRE row runs `ip link add ... type gre key N`, the
 # L3 rows (xDi, SNI) run `tc qdisc replace` and set the queue length, and the path checks use
 # `ss` and `ping -M do`. They only matter where the host grants CAP_NET_ADMIN and /dev/net/tun.
-RUN apk add --no-cache supervisor bash curl gawk xz iproute2 iproute2-tc iproute2-ss iputils-ping \
+RUN apk add --no-cache supervisor bash curl gawk xz iproute2 iproute2-tc iproute2-ss iputils-ping iptables ip6tables iptables-legacy \
     && mkdir -p /etc/supervisor/conf.d /etc/supervisor/custom.d /etc/supervisor/panel.d /etc/systemd/system /etc/backpack /var/log \
     # BackPack calls sudo; there is nobody to elevate to in a container
     && printf '#!/bin/bash\nexec "$@"\n' > /usr/bin/sudo && chmod +x /usr/bin/sudo \
@@ -44,19 +74,14 @@ RUN apk add --no-cache supervisor bash curl gawk xz iproute2 iproute2-tc iproute
 # BackPack: official static release binary, verified against the published SHA256SUMS.
 # It must live at /usr/local/bin/backpack, because the tunnel unit it writes runs
 # "/usr/local/bin/backpack -c /etc/backpack/<name>.toml".
-# Pin a version with: --build-arg BACKPACK_VERSION=v1.8.5  (default: latest)
-ARG BACKPACK_VERSION=latest
+# Always the latest release.
 RUN set -eux; \
     case "$(uname -m)" in \
       x86_64|amd64)  ARCH=amd64 ;; \
       aarch64|arm64) ARCH=arm64 ;; \
       *) echo "unsupported architecture: $(uname -m)"; exit 1 ;; \
     esac; \
-    if [ "$BACKPACK_VERSION" = "latest" ]; then \
-      BASE="https://github.com/AminMGMT/BackPack/releases/latest/download"; \
-    else \
-      BASE="https://github.com/AminMGMT/BackPack/releases/download/${BACKPACK_VERSION}"; \
-    fi; \
+    BASE="https://github.com/AminMGMT/BackPack/releases/latest/download"; \
     ASSET="backpack_linux_${ARCH}.tar.gz"; \
     cd /tmp; \
     curl -fsSL -o "$ASSET" "$BASE/$ASSET"; \
@@ -68,20 +93,11 @@ RUN set -eux; \
 
 # BackPack's protocol helpers: NaiveProxy + sing-box (Native / HTTP2) and Xray (XHTTP, REALITY / Vision).
 # Without them the Connection Test shows those rows as Skipped. BackPack's own installer installs them
-# when it runs with BP_HELPERS=naive,xray; this image never runs that installer (the binary above is put
+# when asked to; this image never runs that installer (the binary above is put
 # in place directly, and the installer refuses NaiveProxy on musl), so helpers.sh does the same step:
 # the same pinned releases, SHA256 checks and directories,
 #     /usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/<tool>
-# which is the only place BackPack looks.
-#   naive,xray (default)  NaiveProxy + sing-box + Xray
-#   naive                 NaiveProxy + sing-box          xray       Xray only
-#   (empty)               no helpers
-# Change it with a build argument, or with the variable BP_HELPERS in Railway -> Variables (Railway hands
-# its variables to the build as build arguments, and a change of value rebuilds this step).
-# The last command fails the BUILD when a helper is missing, empty, of another version or does not run, so a
-# failed download can never end in an image that "succeeds" without its helpers.
-ARG BP_HELPERS=naive,xray
-ENV BP_HELPERS=${BP_HELPERS}
+# which is the only place BackPack looks. A missing or broken helper fails the build.
 COPY --from=glibc /out/ /
 COPY helpers.sh /usr/local/bin/helpers.sh
 RUN set -eux; \
@@ -122,6 +138,9 @@ RUN set -eux; \
     python3 -c 'import json, re, ssl, subprocess'; \
     cd /; rm -rf /tmp/rebecca
 
+COPY --from=slipgate / /opt/slipgate
+COPY slipgate/start.sh /usr/local/bin/slipgate-start.sh
+COPY slipgate/panel-slipgate.conf /usr/local/share/backpack-railway/
 COPY fake_systemctl.sh /usr/bin/systemctl
 COPY fake_journalctl.sh /usr/bin/journalctl
 COPY apply-link.sh /usr/local/bin/apply-link.sh
@@ -138,7 +157,7 @@ COPY entrypoint.sh /entrypoint.sh
 # fake_systemctl.sh calls a bare `supervisorctl`, which only finds its socket through a
 # config in one of its default locations - point /etc/supervisord.conf at ours.
 RUN chmod +x /usr/bin/systemctl /usr/bin/journalctl /usr/local/bin/apply-link.sh /usr/local/bin/conn-test.sh \
-             /usr/local/bin/panel-config.sh /usr/local/bin/rebecca-node.py /usr/local/bin/rebecca-node /entrypoint.sh \
+             /usr/local/bin/panel-config.sh /usr/local/bin/rebecca-node.py /usr/local/bin/rebecca-node /usr/local/bin/slipgate-start.sh /entrypoint.sh \
     && ln -sf /etc/supervisor/conf.d/supervisord.conf /etc/supervisord.conf
 
 # Ports for the platform: 2053 = 3x-ui panel (not used by the Rebecca node), 7777 = BackPack web panel

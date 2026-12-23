@@ -20,7 +20,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 read_file() { fly ssh console --app "$APP" -C "cat $1" 2>/dev/null | tr -d '\r' | grep -v '^Connecting' | tail -n 1; }
 
 for _ in $(seq 1 10); do
-    PUB=$(read_file /data/server.pub); SOAR_PUB=$(read_file /data/soar.pub); CREDS=$(read_file /data/creds)
+    PUB=$(read_file /etc/x-ui/slipgate/server.pub); SOAR_PUB=$(read_file /etc/x-ui/slipgate/soar.pub); CREDS=$(read_file /etc/x-ui/slipgate/creds)
     [[ $PUB =~ ^[0-9a-f]{64}$ && $SOAR_PUB == *= && $CREDS == *:* ]] && break
     sleep 6
 done
