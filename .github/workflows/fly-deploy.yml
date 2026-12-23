@@ -97,6 +97,23 @@ on:
         type: choice
         default: default
         options: [default, "true", "false"]
+      slipgate:
+        description: "SlipGate (separate app): no, yes = deploy it too, only = SlipGate alone, stop = turn its tunnels off"
+        type: choice
+        default: "no"
+        options: ["no", "yes", "only", "stop"]
+      slipgate_domain:
+        description: "SlipGate domain (empty = variable SLIPGATE_DOMAIN, else example.com)"
+        type: string
+        required: false
+      slipgate_password:
+        description: "SlipGate password (empty = secret SLIPGATE_PASSWORD, else generated)"
+        type: string
+        required: false
+      slipgate_options:
+        description: "SlipGate extras, space separated: user=ali disable=soar-direct,naive naive_domain=n.x.com app=my-slipgate"
+        type: string
+        required: false
   push:
     branches: [main, master]
 
@@ -110,7 +127,7 @@ permissions:
 jobs:
   deploy:
     # A push only deploys when the repository variable FLY_AUTODEPLOY is "true".
-    if: github.event_name == 'workflow_dispatch' || vars.FLY_AUTODEPLOY == 'true'
+    if: (github.event_name == 'workflow_dispatch' && inputs.slipgate != 'only' && inputs.slipgate != 'stop') || (github.event_name == 'push' && vars.FLY_AUTODEPLOY == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -151,3 +168,15 @@ jobs:
           BACKPACK_MONITOR: ${{ inputs.backpack_monitor != 'default' && inputs.backpack_monitor || vars.BACKPACK_MONITOR }}
           BP_HELPERS: ${{ inputs.bp_helpers != 'default' && inputs.bp_helpers || vars.BP_HELPERS }}
           REBECCA_CONTROL_BOOTSTRAP: ${{ inputs.rebecca_control_bootstrap || secrets.REBECCA_CONTROL_BOOTSTRAP }}
+
+  # The same job as the "SlipGate on Fly.io" workflow: its own app, IPv4 and test.
+  slipgate:
+    if: github.event_name == 'workflow_dispatch' && inputs.slipgate != 'no'
+    uses: ./.github/workflows/slipgate-fly.yml
+    secrets: inherit
+    with:
+      domain: ${{ inputs.slipgate_domain }}
+      enable: ${{ inputs.slipgate != 'stop' }}
+      region: ${{ inputs.region }}
+      org: ${{ inputs.org }}
+      options: ${{ inputs.slipgate_options }}
