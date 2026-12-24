@@ -59,6 +59,11 @@ jobs:
           echo "$HOME/clients" >> "$GITHUB_PATH"
       - name: Test every tunnel
         run: SLIPGATE_TEST_DNS_PORT=5353 bash slipgate/test.sh 127.0.0.1 local example.com
+      - name: All ten links are kept and printed
+        run: |
+          sleep 20
+          test "$(docker exec sg slipgate-links | grep -c slipnet://)" = 10
+          docker logs sg 2>&1 | grep 'End of client configs: 10 links'
       - name: SlipGate users cannot reach the panels
         run: |
           docker exec sg nft list table ip slipgate
