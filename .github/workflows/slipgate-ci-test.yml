@@ -65,8 +65,12 @@ jobs:
           docker exec sg slipgate-links | sed -E 's#slipnet://.{10,}#slipnet://(hidden)#'
           docker exec sg ls -l /etc/x-ui/slipgate
           docker logs sg 2>&1 | grep -E 'Client configs|client configs|links' || true
-          test "$(docker exec sg slipgate-links | grep -c slipnet://)" = 10
-          docker logs sg 2>&1 | grep 'End of client configs: 10 links'
+          docker exec sg slipgate-links > /tmp/links
+          for tag in dnstt-socks dnstt-ssh slipstream-socks slipstream-ssh vaydns-socks vaydns-ssh soar-direct soar-ssh naive-socks naive-ssh; do
+              grep -q "\[$tag\]" /tmp/links || { echo "no link: $tag"; exit 1; }
+          done
+          test -z "$(grep slipnet:// /tmp/links | sort | uniq -d)"
+          docker logs sg 2>&1 | grep 'End of client configs'
       - name: SlipGate users cannot reach the panels
         run: |
           docker exec sg nft list table ip slipgate
