@@ -62,6 +62,9 @@ jobs:
       - name: All ten links are kept and printed
         run: |
           sleep 20
+          docker exec sg slipgate-links | sed -E 's#slipnet://.{10,}#slipnet://(hidden)#'
+          docker exec sg ls -l /etc/x-ui/slipgate
+          docker logs sg 2>&1 | grep -E 'Client configs|client configs|links' || true
           test "$(docker exec sg slipgate-links | grep -c slipnet://)" = 10
           docker logs sg 2>&1 | grep 'End of client configs: 10 links'
       - name: SlipGate users cannot reach the panels
