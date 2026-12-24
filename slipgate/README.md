@@ -111,7 +111,7 @@ fly logs -a backpack-<github-username>
 
 <div dir="rtl">
 
-حدود ۳۰ ثانیه بعد از شروع، هر ۱۰ لینک بعد از خط `[slipgate] Client configs` یکی‌یکی چاپ می‌شوند و آخرش `End of client configs: 10 links` می‌آید. لینک را در SlipNet وارد کنید.
+حدود ۳۰ ثانیه بعد از شروع، لینک‌های هر ۱۰ تونل (و دو لینک اضافهٔ NoizDNS) بعد از خط `[slipgate] Client configs` یکی‌یکی چاپ می‌شوند و آخرش `End of client configs` می‌آید. لینک را در SlipNet وارد کنید.
 
 برای دیدن دوبارهٔ همهٔ لینک‌ها:
 

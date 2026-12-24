@@ -241,6 +241,10 @@ slipgate users configs </dev/null 2>&1 | while IFS= read -r line; do
     fi
     printf '%s\n' "$line"
 done > "$DATA/links.txt" || say "WARNING: could not make the client configs."
+# SlipGate lists some links twice: keep one of each, under its name.
+awk '/slipnet:\/\// { if (!seen[$0]++) { if (name != "") print name; print } name = ""; next }
+     /^ *\[/ { name = $0; next }
+     NF' "$DATA/links.txt" > "$DATA/links.tmp" && mv "$DATA/links.tmp" "$DATA/links.txt"
 chmod 600 "$DATA/links.txt"
 print_links() {
     sleep 30
