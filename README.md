@@ -22,6 +22,7 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 
 - [What does this project do?](#what-does-this-project-do)
 - [Install in 5 steps](#install-in-5-steps)
+- [Railway with GitHub Actions](#railway-with-github-actions)
 - [Updating your fork](#updating-your-fork)
 - [Variables](#variables)
 - [Sanaei panel or Rebecca node](#sanaei-panel-or-rebecca-node)
@@ -166,7 +167,7 @@ Now:
 
 ---
 
-### Automatic: GitHub Actions
+## Railway with GitHub Actions
 
 The **Deploy to Railway** workflow does steps 3–5 for you: it finds or creates the project and service, adds the volume on `/etc/x-ui`, sets the variables, creates a domain, then builds and deploys. (SlipGate is not available on Railway.)
 
