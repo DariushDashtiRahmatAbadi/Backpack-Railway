@@ -61,10 +61,11 @@ jobs:
         run: SLIPGATE_TEST_DNS_PORT=5353 bash slipgate/test.sh 127.0.0.1 local example.com
       - name: SlipGate users cannot reach the panels
         run: |
+          docker exec sg nft list table ip slipgate
           docker exec sg curl -sS -m 10 -o /dev/null -w 'root reaches 3x-ui: %{http_code}\n' http://127.0.0.1:2053/
           for u in sgrun user1; do
               for port in 2053 7777; do
-                  if docker exec sg chroot /opt/slipgate setpriv --reuid=$u --regid=sgrun --clear-groups \
+                  if docker exec sg timeout 5 chroot /opt/slipgate setpriv --reuid=$u --regid=sgrun --clear-groups \
                         bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then echo "FAIL: $u reaches $port"; exit 1; fi
                   echo "PASS: $u cannot reach $port"
               done
