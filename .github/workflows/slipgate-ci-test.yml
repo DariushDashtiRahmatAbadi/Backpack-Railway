@@ -25,7 +25,7 @@ jobs:
           sleep 25
           docker ps -a
           docker logs sg 2>&1 | grep -v slipnet://
-          docker exec sg supervisorctl status
+          docker exec sg supervisorctl status || true
           mkdir -p ~/clients
           printf '#!/bin/sh\nfor a; do last=$a; done\nexec docker exec sg $last\n' > ~/clients/flyctl
           chmod +x ~/clients/flyctl

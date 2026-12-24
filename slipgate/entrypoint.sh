@@ -172,7 +172,7 @@ SSHD
     mkdir -p /run/sshd && chmod 755 /run/sshd
     commands+=("/usr/sbin/sshd -D -e -f $CONF/sshd_config")
 fi
-[ -z "$socks_needed" ] || commands+=("$UNPRIV slipgate socks serve --creds-file $DATA/creds")
+[ -z "$socks_needed" ] || commands+=("$UNPRIV slipgate socks serve --port ${SOCKS_ADDR##*:} --creds-file $DATA/creds")
 [ -z "$records" ] || commands+=("slipgate dnsrouter serve")
 
 # ---- NaiveProxy: Caddy on TCP 443 with a real certificate ----
