@@ -181,9 +181,6 @@ jobs:
     timeout-minutes: 45
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      SLIPGATE_DOMAIN: ${{ inputs.slipgate_domain || vars.SLIPGATE_DOMAIN }}
-      SLIPGATE_NAIVE_DOMAIN: ${{ vars.SLIPGATE_NAIVE_DOMAIN }}
-      SLIPGATE_DISABLE: ${{ vars.SLIPGATE_DISABLE }}
       VAYDNS_REF: a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
       SLIPSTREAM_REF: 7de506b222c83ae97a19a618e33fe26899af1bd5
     steps:
@@ -218,4 +215,4 @@ jobs:
           (cd slipgate/test/soarfwd && go mod tidy && go build -o ~/clients/soarfwd .)
           echo "$HOME/clients" >> "$GITHUB_PATH"
       - name: Test every tunnel from outside
-        run: bash slipgate/test.sh "${{ needs.deploy.outputs.ip }}" "${{ needs.deploy.outputs.app }}" "${SLIPGATE_DOMAIN:-example.com}"
+        run: bash slipgate/test.sh "${{ needs.deploy.outputs.ip }}" "${{ needs.deploy.outputs.app }}"

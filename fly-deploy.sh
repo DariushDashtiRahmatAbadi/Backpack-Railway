@@ -295,6 +295,7 @@ case "$panel" in
 esac
 say ""
 say "Done."
+[ "$SG" = no ] || say "  (SlipGate is on: the BackPack panel is on port 8443, see the SlipGate lines below.)"
 if [ "$panel" = rebecca ]; then
     if [ "$PORT" = 7777 ]; then
         say "  BackPack panel : https://$APP.fly.dev/<path>/"

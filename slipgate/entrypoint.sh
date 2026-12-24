@@ -172,7 +172,7 @@ SSHD
     mkdir -p /run/sshd && chmod 755 /run/sshd
     commands+=("/usr/sbin/sshd -D -e -f $CONF/sshd_config")
 fi
-[ -z "$socks_needed" ] || commands+=("$UNPRIV slipgate socks serve --creds-file $DATA/creds")
+[ -z "$socks_needed" ] || commands+=("$UNPRIV slipgate socks serve --port ${SOCKS_ADDR##*:} --creds-file $DATA/creds")
 [ -z "$records" ] || commands+=("slipgate dnsrouter serve")
 
 # ---- NaiveProxy: Caddy on TCP 443 with a real certificate ----
@@ -222,6 +222,11 @@ fi
 chgrp sgrun "$DATA" "$CONF" "$DATA/creds" "$DATA/soar.key"
 chmod 750 "$DATA" "$CONF"
 chmod 640 "$DATA/creds" "$DATA/soar.key"
+
+# For slipgate/test.sh, which checks the deployment from outside.
+echo "$DOMAIN" > "$DATA/domain"
+echo "$NAIVE_DOMAIN" > "$DATA/naive_domain"
+echo "${SLIPGATE_DISABLE:-}" > "$DATA/disable"
 
 say "DNS records:"
 [ -z "$records" ] || { say "  A   ns.$DOMAIN -> this app's dedicated IPv4"; for sub in $records; do say "  NS  $sub.$DOMAIN -> ns.$DOMAIN"; done; }
