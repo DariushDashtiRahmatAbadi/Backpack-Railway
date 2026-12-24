@@ -147,6 +147,8 @@ fly ssh console -a backpack-<github-username> -C slipgate-links
 
 علاوه بر BackPack: IPv4 اختصاصی (حدود ۲ دلار در ماه)، ۵۱۲ مگابایت حافظهٔ بیشتر (حدود ۳ دلار در ماه) و ترافیک خروجی. قیمت روز: [صفحهٔ قیمت Fly](https://fly.io/docs/about/pricing/).
 
+**بعد از خاموش کردن** (`slipgate` = `no`)، IPv4 اختصاصی خودکار آزاد نمی‌شود و هزینه‌اش ادامه دارد. دستور آزاد کردنش در [راهنمای اصلی](../README_FA.md#slipgate) است.
+
 <a id="نگهداری"></a>
 
 ## نگه‌داری
