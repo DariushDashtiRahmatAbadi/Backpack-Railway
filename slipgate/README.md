@@ -37,7 +37,6 @@ NaiveProxy:   SlipNet ------------> <IPv4>:443/tcp -> Caddy (Fly.io)    -> Inter
 - [نگه‌داری](#نگهداری)
 - [عیب‌یابی](#عیبیابی)
 - [جزئیات فنی](#فنی)
-- [چه چیزی تست شده](#تست)
 
 <a id="نیازها"></a>
 
@@ -64,7 +63,7 @@ NaiveProxy:   SlipNet ------------> <IPv4>:443/tcp -> Caddy (Fly.io)    -> Inter
 | `slipgate_password` | اختیاری. خالی = Secret `SLIPGATE_PASSWORD`، وگرنه خودکار |
 | `slipgate_options` | اختیاری: `user=ali disable=soar-direct,naive naive_domain=n.mydomain.com` |
 
-مقدارها روی app ذخیره می‌شوند و دیپلوی‌های بعدی نگهشان می‌دارند. بعد از دیپلوی، job به نام `slipgate-test` همهٔ تونل‌ها را از بیرون تست می‌کند.
+مقدارها روی app ذخیره می‌شوند و دیپلوی‌های بعدی نگهشان می‌دارند.
 
 ۳. [رکوردهای DNS](#dns) را بسازید و workflow را دوباره اجرا کنید.
 
@@ -162,9 +161,6 @@ fly ssh console -a backpack-<github-username> -C slipgate-links
 
 | نشانه | علت و راه حل |
 |---|---|
-| `FAIL: ... through public resolver` | رکوردهای `A` و `NS` را بررسی کنید؛ کمی صبر کنید |
-| `SKIP: domain test` | دامنه داده نشده |
-| `SKIP: naive-...` | رکورد `A` برای دامنهٔ NaiveProxy هنوز به app اشاره نمی‌کند |
 | `[slipgate] ERROR: the firewall could not be set up` | SlipGate عمداً روشن نشده (BackPack کار می‌کند). لاگ را بفرستید |
 | `401 Unauthorized` در مرحلهٔ Deploy | Secret `FLY_API_TOKEN` نامعتبر است |
 | کلاینت وصل نمی‌شود | resolver دیگری در SlipNet امتحان کنید و `fly logs` را ببینید |
@@ -186,14 +182,6 @@ SlipGate کنار BackPack و پنل، داخل همان کانتینر و در 
 | `sshd` | `127.0.0.2:22` | |
 
 فایروال داخل ماشین اجازه نمی‌دهد کاربران SlipGate به پنل‌ها و سرویس‌های محلی وصل شوند. شبکهٔ خصوصی سازمان Fly بسته نیست، پس رمز را فقط به افراد مطمئن بدهید.
-
-<a id="تست"></a>
-
-## چه چیزی تست شده
-
-**۲۴ دسامبر ۲۰۲۶:** ایمیج کامل (BackPack + پنل + SlipGate) روی سرور GitHub ساخته و اجرا شد. هر ۱۰ تونل از بیرون کانتینر جواب دادند و کاربران SlipGate به پنل‌ها دسترسی نداشتند.
-
-**هنوز تست نشده:** دیپلوی همین نسخه روی Fly.io واقعی، دامنه و گواهی واقعی، اپ SlipNet، و اتصال از داخل ایران.
 
 ## لایسنس و اعتبار
 
