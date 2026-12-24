@@ -166,6 +166,24 @@ Now:
 
 ---
 
+### Automatic: GitHub Actions
+
+The **Deploy to Railway** workflow does steps 3–5 for you: it finds or creates the project and service, adds the volume on `/etc/x-ui`, sets the variables, creates a domain, then builds and deploys. (SlipGate is not available on Railway.)
+
+1. Create an **account** token at [railway.com/account/tokens](https://railway.com/account/tokens) with **No workspace** selected. A project token is not enough. The token can manage your whole Railway account.
+2. In your fork, add the secrets `RAILWAY_API_TOKEN`, `TUNNEL_LINK`, `PANEL_PASSWORD` (and, if you use them, `TEST_LINK`, `REBECCA_NODE_BUNDLE`, `REBECCA_CONTROL_BOOTSTRAP`) under **Settings → Secrets and variables → Actions**.
+3. Run **Actions → Deploy to Railway → Run workflow**. Leave the boxes empty the first time. The end of the log shows the address; the panel path is in the Railway deploy logs.
+
+- Defaults: project `backpack-<your GitHub name>`, service `backpack`, domain port `7777`. `domain_port` = `2053` shows 3x-ui instead (change `admin` / `admin` at once).
+- An empty box keeps what the service already has. To remove a variable, delete it in Railway and delete the GitHub secret of the same name.
+- Already deployed by hand? Give the exact `project_name` and `service_name`, and disconnect the service's GitHub source, or every commit deploys twice.
+- `RAILWAY_AUTODEPLOY` = `true` (a repository variable) deploys on every push.
+- From your computer: `npm i -g @railway/cli`, export the same names, then `bash railway-deploy.sh`.
+
+Persian guide with every box explained: [RAILWAY_FA.md](RAILWAY_FA.md).
+
+---
+
 ## Updating your fork
 
 When this repository changes, open your fork on GitHub and click **Sync fork → Update branch**. By default Railway builds and deploys again on every new commit.
@@ -732,6 +750,8 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 | `fly.toml` | Fly.io settings: one machine, no auto-stop, a volume on `/etc/x-ui`. Railway ignores it |
 | `fly-deploy.sh` | One-command Fly.io deployment (app, volume, secrets, deploy, one-machine check); run by the workflow or by hand |
 | `.github/workflows/fly-deploy.yml` | The *Deploy to Fly.io* GitHub Action; it runs `fly-deploy.sh` |
+| `railway-deploy.sh` | One-command Railway deployment (project, service, volume, variables, domain) |
+| `.github/workflows/railway-deploy.yml` | The *Deploy to Railway* GitHub Action; see [RAILWAY_FA.md](RAILWAY_FA.md) |
 | `.dockerignore` | Keeps the docs and the Fly files out of the image |
 | `slipgate/start.sh` | Prepares SlipGate's chroot and firewall, then runs its `entrypoint.sh` |
 | `slipgate/entrypoint.sh` | Makes the keys, password, configuration and links, and runs every SlipGate process |

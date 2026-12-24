@@ -74,6 +74,8 @@ BackPack یک تونل بین **سرور ایران** و **سرور خارج** �
 
 ## نصب در ۵ قدم
 
+> **راه خودکار:** ورک‌فلوی *Deploy to Railway* همهٔ قدم‌های ۳ تا ۵ را خودش انجام می‌دهد: [RAILWAY_FA.md](RAILWAY_FA.md). قدم‌های زیر راه دستی است.
+
 > این مسیر Railway است. برای Fly.io به‌جای آن [Fly.io](#flyio) را دنبال کن.
 
 1. **Fork** کن.
@@ -821,6 +823,8 @@ fly ips release <IPv4-اختصاصی> -a <app>
 | `fly.toml` | تنظیمات Fly.io: یک ماشین، بدون توقف خودکار، Volume روی `/etc/x-ui`. Railway آن را نادیده می‌گیرد |
 | `fly-deploy.sh` | دیپلوی Fly.io با یک فرمان (app، Volume، secrets، دیپلوی، چک یک‌ماشین)؛ workflow یا خودت اجرایش می‌کنی |
 | `.github/workflows/fly-deploy.yml` | GitHub Action با نام *Deploy to Fly.io* که `fly-deploy.sh` را اجرا می‌کند |
+| `railway-deploy.sh` | دیپلوی Railway با یک فرمان (پروژه، سرویس، Volume، متغیرها، دامنه) |
+| `.github/workflows/railway-deploy.yml` | GitHub Action با نام *Deploy to Railway*؛ راهنما: [RAILWAY_FA.md](RAILWAY_FA.md) |
 | `.dockerignore` | مستندات و فایل‌های Fly را از ایمیج بیرون نگه می‌دارد |
 | `slipgate/start.sh` | محیط chroot و فایروال SlipGate را آماده می‌کند و `entrypoint.sh` آن را اجرا می‌کند |
 | `slipgate/entrypoint.sh` | کلیدها، رمز، تنظیمات و لینک‌ها را می‌سازد و همهٔ پروسه‌های SlipGate را اجرا می‌کند |
