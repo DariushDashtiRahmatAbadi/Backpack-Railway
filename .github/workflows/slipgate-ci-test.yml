@@ -29,6 +29,11 @@ jobs:
           mkdir -p ~/clients
           printf '#!/bin/sh\nfor a; do last=$a; done\nexec docker exec sg $last\n' > ~/clients/flyctl
           chmod +x ~/clients/flyctl
+      - name: Size of the SlipGate part, before and after
+        run: |
+          docker build -q --target slipgate -t sg-new .
+          docker build -q --target slipgate -t sg-old -f Dockerfile.old .
+          docker images --format '{{.Repository}} {{.Size}}' | grep -E '^(sg-new|sg-old|bp) '
       - uses: actions/setup-go@v5
         with:
           go-version: stable
