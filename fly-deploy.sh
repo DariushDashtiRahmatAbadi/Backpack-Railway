@@ -29,7 +29,7 @@
 #                     Rebecca only, optional: true publishes the node port on a dedicated IPv4
 #                     (billed monthly). Give it, and a non-default port, on every deploy.
 #   SLIPGATE          optional: yes runs the SlipGate tunnels in this same app (dedicated IPv4,
-#                     billed monthly; 80 and 443 go to it), no removes them. Empty keeps.
+#                     billed monthly; the panel moves to port 8443), no removes them. Empty keeps.
 #   SLIPGATE_DOMAIN, SLIPGATE_USER, SLIPGATE_PASSWORD, SLIPGATE_DISABLE, SLIPGATE_NAIVE_DOMAIN
 #                     optional, see slipgate/README.md. The app keeps the values.
 #   FLY_APP_NAME      app name: lowercase letters, digits and dashes, unique on all of Fly.io
@@ -209,7 +209,7 @@ if [ "$PUBLIC" = yes ]; then
         80|443|8080|8880|2052|2082|2083|2086|2087|2095|2096|8443|62051|"${PANEL_PORT:-7777}") die "REBECCA_NODE_PORT $NODE_PORT is already used." ;;
     esac
     if [ "$SG" = yes ]; then
-        case "$NODE_PORT" in 53|8444|8081) die "REBECCA_NODE_PORT $NODE_PORT is used by SlipGate." ;; esac
+        case "$NODE_PORT" in 53|8443|8444|8081) die "REBECCA_NODE_PORT $NODE_PORT is used by SlipGate." ;; esac
     fi
 fi
 CFG=fly.deploy.toml
@@ -237,7 +237,10 @@ panel_port=${PANEL_PORT:-7777}
 if [ "$SG" = yes ]; then
     case "$panel_port" in 53|80|443) die "PANEL_PORT $panel_port is used by SlipGate." ;; esac
 fi
-service tcp "$panel_port" "$panel_port" '["tls", "http"]' >>"$CFG"
+# With SlipGate the panel's public address is port 8443; otherwise it is the panel's own port.
+PANEL_PUBLIC=$panel_port
+[ "$SG" != yes ] || PANEL_PUBLIC=8443
+service tcp "$PANEL_PUBLIC" "$panel_port" '["tls", "http"]' >>"$CFG"
 if [ "$SG" = yes ]; then
     { service udp 53 53; service tcp 443 8444; service tcp 80 8081; } >>"$CFG"
 fi
@@ -245,7 +248,7 @@ fi
 # reach Xray as they are.
 CDN_OPEN=""
 for p in 80 8080 8880 2052 2082 2086 2095 443 2053 2083 2087 2096 8443; do
-    [ "$p" != "$panel_port" ] || continue
+    [ "$p" != "$PANEL_PUBLIC" ] || continue
     if [ "$SG" = yes ] && { [ "$p" = 80 ] || [ "$p" = 443 ]; }; then continue; fi
     # the 3x-ui panel listens on 2053, with admin/admin until you change it: never publish it
     if [ "$p" = 2053 ] && [ "$panel" != rebecca ]; then continue; fi
@@ -301,7 +304,7 @@ if [ -z "$panel" ]; then
 fi
 say ""
 say "Done."
-say "  BackPack panel : https://$APP.fly.dev:$panel_port/<path>/"
+say "  BackPack panel : https://$APP.fly.dev:$PANEL_PUBLIC/<path>/"
 say "  CDN ports      :$CDN_OPEN"
 say "  Cloudflare     : add a proxied AAAA record with this app's IPv6 (fly ips list -a $APP)."
 if [ "$panel" = rebecca ]; then

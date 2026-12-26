@@ -633,7 +633,7 @@ fly tokens create org -o personal -x 8760h
 
 - `2053` در حالت 3x-ui باز نیست، چون خود پنل روی آن است. در حالت ربکا `fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
 - در 3x-ui سرویس subscription به‌طور پیش‌فرض روی `2096` است؛ برای inbound روی `2096` اول پورتش را عوض کن.
-- با SlipGate، `80` و `443` مال SlipGate است.
+- با SlipGate، `80` و `443` مال SlipGate است و `8443` مال پنل BackPack.
 - **کلادفلر:** یک رکورد `AAAA` با IPv6 برنامه (`fly ips list -a <app>`) بساز و Proxy را روشن کن. برای پورت‌های TLS حالت SSL/TLS را `Full` بگذار و روی inbound گواهی TLS بده.
 - اتصال مستقیم (بدون CDN) با IPv4 به این پورت‌ها نیاز به IPv4 اختصاصی پولی دارد: `fly ips allocate-v4 -a <app>`.
 - Railway این امکان را ندارد (فقط HTTPS روی 443 و یک TCP Proxy با پورت تصادفی).
@@ -733,7 +733,7 @@ fly ssh console -a <app> -C slipgate-links     # همهٔ لینک‌ها یک�
 
 ### چه چیزی عوض می‌شود
 
-- پورت‌های `80` و `443` به SlipGate می‌رسند (بقیهٔ پورت‌های CDN و آدرس پنل عوض نمی‌شوند).
+- پنل BackPack به `https://<app>.fly.dev:8443/<path>/` می‌رود (443 مال NaiveProxy می‌شود).
 - حافظه 1024 مگابایت می‌شود (مگر خودت `memory` بدهی) و یک IPv4 اختصاصی گرفته می‌شود.
 - inboundها نباید از پورت‌های داخلی `8444`، `8081`، `51080` و `5310` تا `5317` استفاده کنند.
 
@@ -806,7 +806,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 | Fly.io دو ماشین نشان می‌دهد | `fly scale count 1 -a <app>` (اسکریپت خودش این کار را می‌کند) |
 | تونل مدام قطع و وصل می‌شود | هر `TUNNEL_LINK` را فقط یک کانتینر باید داشته باشد؛ دومی اتصال اولی را می‌گیرد. Railway: Replicas روی ۱؛ Fly.io: یک ماشین؛ دیپلوی قدیمیِ جای دیگر را هم خاموش کن |
 | هشدار `sysctl` در لاگ تونل | بی‌خطر است؛ کانتینر اجازهٔ تغییر پارامتر کرنل ندارد |
-| روی Fly.io آدرس `https://<app>.fly.dev/<path>/` باز نمی‌شود | پنل روی پورت `7777` است (یا `PANEL_PORT`) |
+| با SlipGate، آدرس `https://<app>.fly.dev/<path>/` باز نمی‌شود | پنل روی پورت `8443` است |
 | `[slipgate] ERROR: the firewall could not be set up` | SlipGate عمداً روشن نشده؛ BackPack کار می‌کند. لاگ را در Issue بفرست (بدون لینک و رمز) |
 | لینک‌های SlipGate در لاگ کامل نیست | `fly ssh console -a <app> -C slipgate-links` |
 | تونل DNS وصل نمی‌شود | رکوردهای `NS` و `A ns` را بررسی کن، resolver دیگری در SlipNet امتحان کن و `fly logs` را ببین |

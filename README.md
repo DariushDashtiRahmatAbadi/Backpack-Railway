@@ -608,7 +608,7 @@ On Fly.io the ports Cloudflare proxies are **always open** (there is no variable
 
 - `2053` is not open in 3x-ui mode (the panel itself is there). In Rebecca mode `fly-deploy.sh` and the workflow open it when `XRAY_PANEL=rebecca` is given.
 - 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
-- With SlipGate on, `80` and `443` belong to SlipGate.
+- With SlipGate on, `80` and `443` belong to SlipGate and `8443` to the BackPack panel.
 - In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
 - Direct (no CDN) IPv4 access to these ports needs a paid dedicated IPv4.
 - Not possible on Railway.
@@ -656,7 +656,7 @@ Import the `slipnet://` links into SlipNet. **They contain the password.**
 
 ### What changes
 
-- Ports `80` and `443` go to SlipGate (the other CDN ports and the panel address do not change).
+- The BackPack panel moves to `https://<app>.fly.dev:8443/<path>/` (443 goes to NaiveProxy).
 - Memory becomes 1024 MB (unless you give `memory`) and a dedicated IPv4 is allocated.
 - Inbounds must not use the internal ports `8444`, `8081`, `51080` or `5310`–`5317`.
 
@@ -729,7 +729,7 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 | Fly.io shows two machines | `fly scale count 1 -a <app>` (the script does this itself) |
 | The tunnel keeps dropping and reconnecting | Only one container may use a given `TUNNEL_LINK`; a second one takes the connection from the first. Railway: Replicas = 1; Fly.io: one machine; stop any old deployment still running elsewhere |
 | `sysctl` warnings in the tunnel log | Harmless; the container may not change kernel parameters |
-| On Fly.io `https://<app>.fly.dev/<path>/` does not open | The panel is on port `7777` (or `PANEL_PORT`) |
+| With SlipGate on, `https://<app>.fly.dev/<path>/` does not open | The panel is on port `8443` |
 | `[slipgate] ERROR: the firewall could not be set up` | SlipGate is left off on purpose; BackPack works. Report the log in an issue (without links or passwords) |
 | SlipGate links are incomplete in the log | `fly ssh console -a <app> -C slipgate-links` |
 | A DNS tunnel does not connect | Check the `NS` records and `A ns`, try another resolver in SlipNet, and look at `fly logs` |
