@@ -69,7 +69,7 @@ NaiveProxy:   SlipNet ------------> <IPv4>:443/tcp -> Caddy (Fly.io)    -> Inter
 
 **با روشن کردن SlipGate این‌ها عوض می‌شود:**
 
-- آدرس پنل BackPack می‌شود `https://<app>.fly.dev:8443/<path>/`، چون پورت 443 به NaiveProxy می‌رسد.
+- پورت‌های 80 و 443 به SlipGate می‌رسند؛ پنل BackPack روی `https://<app>.fly.dev:7777/<path>/` می‌ماند.
 - حافظهٔ ماشین 1024 مگابایت می‌شود (اگر خودتان `memory` ندهید).
 - یک IPv4 اختصاصی گرفته می‌شود.
 

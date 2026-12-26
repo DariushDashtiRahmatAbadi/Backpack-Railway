@@ -214,7 +214,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 ## متغیرها
 
-در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با `internal_port` در `fly.toml` یکی باشد.
+در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
 
 | متغیر | الزامی؟ | پیش‌فرض | توضیح |
 |---|---|---|---|
@@ -227,7 +227,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 | `REBECCA_NODE_TO_MASTER` | نه | `false` | فقط حالت نود، و فقط وقتی پنل اصلاً به نود نمی‌رسد. `true`: گواهی عمومی نود در لاگ چاپ می‌شود. [نود به مستر](#نود-به-مستر-نود-خودش-به-پنل-وصل-می‌شود) |
 | `REBECCA_CONTROL_BOOTSTRAP` | نه | خالی | فقط حالت نود. کل فایل bootstrap که از پنل دانلود می‌کنی: راه رسیدن نود به پنل. ممکن است رمز پروکسی داخلش باشد؛ محرمانه نگهش دار |
 | `PANEL_PASSWORD` | توصیه می‌شود | تصادفی | رمز پنل BackPack، ۸ تا ۱۲۸ کاراکتر |
-| `PANEL_PORT` | نه | `7777` | پورت پنل BackPack. Target Port دامنهٔ Railway (یا `internal_port` در `fly.toml`) باید همین باشد |
+| `PANEL_PORT` | نه | `7777` | پورت پنل BackPack. Target Port دامنهٔ Railway (یا پورت پنل در `fly.toml`) باید همین باشد |
 | `BACKPACK_WEBUI` | نه | `true` | `false` یعنی پنل وب BackPack اجرا نشود (حدود ۲۵ مگابایت رم؛ روی `PANEL_PORT` چیزی گوش نمی‌دهد، پس دامنه را روی `2053` بگذار). [هزینه‌ها](#هزینهها) |
 | `BACKPACK_MONITOR` | نه | `true` | `false` یعنی watchdog، هشدارها و بات تلگرام BackPack اجرا نشود (حدود ۲۵ مگابایت رم). تونلی که پروسه‌اش بمیرد را supervisord همچنان دوباره بالا می‌آورد. [هزینه‌ها](#هزینهها) |
 
@@ -610,7 +610,6 @@ fly tokens create org -o personal -x 8760h
 | `rebecca_node_bundle` | بستهٔ نصب نود | Secret |
 | `rebecca_control_bootstrap` | فایل bootstrap | Secret |
 | `rebecca_node_public` | اتصال مستقیم پنل به نود (IPv4 اختصاصی پولی) | `false` |
-| `cdn_ports` | باز کردن [پورت‌های CDN](#پورتهای-cdn-کلادفلر): `yes`، `no` یا `default` | وضعیت قبلی app |
 | `slipgate` | `yes`، `no` یا `default` | وضعیت قبلی app |
 | `slipgate_domain` | دامنهٔ SlipGate | مقدار قبلی |
 | `slipgate_password` | رمز SlipGate | Secret یا خودکار |
@@ -625,20 +624,18 @@ fly tokens create org -o personal -x 8760h
 
 #### پورت‌های CDN (کلادفلر)
 
-با `cdn_ports` = `yes` (یا `CDN_PORTS=yes bash fly-deploy.sh`) این پورت‌ها به همان پورت داخل کانتینر می‌رسند و می‌توانی در 3x-ui یا پنل ربکا روی آن‌ها inbound بسازی:
+روی Fly.io این پورت‌ها **همیشه باز هستند** (متغیری ندارند) و هر کدام به همان پورت داخل کانتینر می‌رسد؛ در 3x-ui یا پنل ربکا روی آن‌ها inbound بساز:
 
 | نوع | پورت‌ها |
 |---|---|
 | بدون TLS | `80` `8080` `8880` `2052` `2082` `2086` `2095` |
 | با TLS | `443` `2053` `2083` `2087` `2096` `8443` |
 
-- **پنل BackPack جابه‌جا می‌شود:** `https://<app>.fly.dev:7777/<path>/` (یا `PANEL_PORT` تو).
-- `2053` در حالت 3x-ui باز نمی‌شود، چون خود پنل روی آن است. در حالت ربکا باز است، به شرطی که `xray_panel` = `rebecca` (یا Variable `XRAY_PANEL`) داده شده باشد.
+- `2053` در حالت 3x-ui باز نیست، چون خود پنل روی آن است. در حالت ربکا `fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
 - در 3x-ui سرویس subscription به‌طور پیش‌فرض روی `2096` است؛ برای inbound روی `2096` اول پورتش را عوض کن.
-- با SlipGate، `80` و `443` مال SlipGate می‌ماند.
-- **کلادفلر:** یک رکورد `AAAA` با IPv6 برنامه (`fly ips list -a <app>`) بساز و Proxy را روشن کن. برای پورت‌های TLS حالت SSL/TLS را `Full` بگذار و روی inbound گواهی TLS بده. اگر حالت `Flexible` باشد کلادفلر بدون TLS وصل می‌شود.
+- با SlipGate، `80` و `443` مال SlipGate است.
+- **کلادفلر:** یک رکورد `AAAA` با IPv6 برنامه (`fly ips list -a <app>`) بساز و Proxy را روشن کن. برای پورت‌های TLS حالت SSL/TLS را `Full` بگذار و روی inbound گواهی TLS بده.
 - اتصال مستقیم (بدون CDN) با IPv4 به این پورت‌ها نیاز به IPv4 اختصاصی پولی دارد: `fly ips allocate-v4 -a <app>`.
-- دیپلوی باید با workflow یا `fly-deploy.sh` باشد؛ `fly deploy` ساده این پورت‌ها را برمی‌دارد.
 - Railway این امکان را ندارد (فقط HTTPS روی 443 و یک TCP Proxy با پورت تصادفی).
 
 #### از روی کامپیوتر خودت
@@ -659,10 +656,9 @@ bash fly-deploy.sh
 
 #### بعد از دیپلوی
 
-- آدرس عمومی `https://<app>.fly.dev/<path>/` پنل BackPack را نشان می‌دهد.
-- پنل 3x-ui عمومی نیست. `fly proxy 2053:2053 -a <app>` را بزن و `http://localhost:2053/` را باز کن. اگر می‌خواهی عمومی باشد، `internal_port` را در `fly.toml` روی `2053` بگذار؛ رمز اول‌بارِ `admin` / `admin` را همان لحظه عوض کن، و پنل BackPack با `fly proxy 7777:7777 -a <app>` باز می‌شود.
-- در حالت نود ربکا چیزی روی `2053` گوش نمی‌دهد: اگر `internal_port` را قبلاً `2053` گذاشته‌ای، برای دیدن پنل BackPack آن را `7777` کن (یا از `fly proxy 7777:7777 -a <app>` استفاده کن).
-- صفحهٔ **Launch from GitHub** خود Fly یک `fly.toml` جداگانه را در شاخهٔ تازه (`flyio-new-files`) می‌نویسد که ممکن است region و `internal_port` را عوض کند. آن شاخه را مرج نکن؛ از workflow یا `fly-deploy.sh` استفاده کن.
+- آدرس عمومی `https://<app>.fly.dev:7777/<path>/` پنل BackPack را نشان می‌دهد.
+- پنل 3x-ui عمومی نیست. `fly proxy 2053:2053 -a <app>` را بزن و `http://localhost:2053/` را باز کن؛ رمز اول‌بارِ `admin` / `admin` را همان لحظه عوض کن.
+- صفحهٔ **Launch from GitHub** خود Fly یک `fly.toml` جداگانه را در شاخهٔ تازه (`flyio-new-files`) می‌نویسد که ممکن است region و پورت‌ها را عوض کند. آن شاخه را مرج نکن؛ از workflow یا `fly-deploy.sh` استفاده کن.
 - اسکریپت تعداد ماشین‌ها را خودش چک می‌کند. اگر در `fly machine list` دو ماشین دیدی، `fly scale count 1` را اجرا کن.
 - اگر قبلاً appی با دو ماشین و بدون Volume داری، تمیزترین راه `fly apps destroy <app>` و اجرای دوبارهٔ workflow است. چیزی از دست نمی‌رود که دیپلوی بعدی هم پاکش نکند.
 
@@ -737,13 +733,13 @@ fly ssh console -a <app> -C slipgate-links     # همهٔ لینک‌ها یک�
 
 ### چه چیزی عوض می‌شود
 
-- پنل BackPack به `https://<app>.fly.dev:8443/<path>/` می‌رود (443 مال NaiveProxy می‌شود).
+- پورت‌های `80` و `443` به SlipGate می‌رسند (بقیهٔ پورت‌های CDN و آدرس پنل عوض نمی‌شوند).
 - حافظه 1024 مگابایت می‌شود (مگر خودت `memory` بدهی) و یک IPv4 اختصاصی گرفته می‌شود.
 - inboundها نباید از پورت‌های داخلی `8444`، `8081`، `51080` و `5310` تا `5317` استفاده کنند.
 
 ### خاموش کردن
 
-workflow را با `slipgate` = `no` اجرا کن. پنل به 443 و حافظه به مقدار عادی برمی‌گردد. کلیدها روی Volume می‌مانند. **IPv4 اختصاصی خودکار آزاد نمی‌شود و هزینه‌اش ادامه دارد.** اگر لازمش نداری (و نود ربکای عمومی هم نداری):
+workflow را با `slipgate` = `no` اجرا کن. پورت‌های `80` و `443` به inboundها و حافظه به مقدار عادی برمی‌گردد. کلیدها روی Volume می‌مانند. **IPv4 اختصاصی خودکار آزاد نمی‌شود و هزینه‌اش ادامه دارد.** اگر لازمش نداری (و نود ربکای عمومی هم نداری):
 
 ```bash
 fly ips list -a <app>
@@ -810,7 +806,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 | Fly.io دو ماشین نشان می‌دهد | `fly scale count 1 -a <app>` (اسکریپت خودش این کار را می‌کند) |
 | تونل مدام قطع و وصل می‌شود | هر `TUNNEL_LINK` را فقط یک کانتینر باید داشته باشد؛ دومی اتصال اولی را می‌گیرد. Railway: Replicas روی ۱؛ Fly.io: یک ماشین؛ دیپلوی قدیمیِ جای دیگر را هم خاموش کن |
 | هشدار `sysctl` در لاگ تونل | بی‌خطر است؛ کانتینر اجازهٔ تغییر پارامتر کرنل ندارد |
-| با SlipGate، آدرس `https://<app>.fly.dev/<path>/` باز نمی‌شود | پنل روی پورت `8443` است |
+| روی Fly.io آدرس `https://<app>.fly.dev/<path>/` باز نمی‌شود | پنل روی پورت `7777` است (یا `PANEL_PORT`) |
 | `[slipgate] ERROR: the firewall could not be set up` | SlipGate عمداً روشن نشده؛ BackPack کار می‌کند. لاگ را در Issue بفرست (بدون لینک و رمز) |
 | لینک‌های SlipGate در لاگ کامل نیست | `fly ssh console -a <app> -C slipgate-links` |
 | تونل DNS وصل نمی‌شود | رکوردهای `NS` و `A ns` را بررسی کن، resolver دیگری در SlipNet امتحان کن و `fly logs` را ببین |
@@ -904,7 +900,7 @@ docker run --rm -it \
 - **systemd ندارد.** هر قابلیتی که به systemd timer، cron، `ufw` یا `iptables` تکیه کند داخل کانتینر کار نمی‌کند یا بی‌اثر است؛ مثل PCK و «ری‌استارت زمان‌بندی‌شدهٔ هر N ساعت» (آن را روی `0` بگذار).
 - **فایل‌سیستم موقتی است** (در Fly.io با ری‌استارت هم). فقط چیزی که در متغیرها / secretها یا Volume باشد می‌ماند.
 - **پورت پنل 3x-ui ثابت و `2053` است.**
-- **یک دامنه و یک Target Port** برای هر سرویس (در Fly.io یک `internal_port` در `fly.toml`)؛ هر لحظه یکی از دو پورت (3x-ui یا پنل BackPack) از بیرون دیده می‌شود. اگر پروژهٔ Railway تو TCP Proxy دارد، پورت دوم را هم می‌شود بیرون گذاشت، ولی آن مسیر بدون TLS است و برای پنل ادمین توصیه نمی‌شود.
+- **یک دامنه و یک Target Port** برای هر سرویس (فقط Railway)؛ هر لحظه یکی از دو پورت (3x-ui یا پنل BackPack) از بیرون دیده می‌شود. اگر پروژهٔ Railway تو TCP Proxy دارد، پورت دوم را هم می‌شود بیرون گذاشت، ولی آن مسیر بدون TLS است و برای پنل ادمین توصیه نمی‌شود.
 - پنل BackPack در اصل برای سرور ایران نوشته شده؛ اینجا روی سمت خارج اجرا می‌شود و برای دیدن وضعیت و لاگ همین تونل مناسب است.
 - تونل KCP روی Railway به یک سرور ایران وصل شده؛ ولی همهٔ ترنسپورت‌ها و قابلیت‌های BackPack در این کانتینر امتحان نشده‌اند.
 

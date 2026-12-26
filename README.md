@@ -197,14 +197,14 @@ On Fly.io, after **Sync fork** run the *Deploy to Fly.io* workflow again (or set
 
 ## Variables
 
-Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), and `PANEL_PORT` must match `internal_port` in `fly.toml`.
+Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
 
 | Variable | Required? | Default | Description |
 |---|---|---|---|
 | `TUNNEL_LINK` | To build the tunnel | empty | The full Setup Link `backpack://…` (the whole `sudo backpack link apply 'backpack://…'` line printed with it works too). If empty, no tunnel is created. **It contains the tunnel's token; keep it secret.** |
 | `TEST_LINK` | No | empty | A Connection Test link `backpack://t.…` (or the whole `sudo backpack link apply 'backpack://t.…'` line). Runs BackPack's Connection Test when the container starts and prints the verdict in the log. See [Testing the connection](#testing-the-connection). Remove it when you are done |
 | `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
-| `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or `internal_port` in `fly.toml`) must match |
+| `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or the panel's port in `fly.toml`) must match |
 | `BACKPACK_WEBUI` | No | `true` | `false` does not start the BackPack web panel (about 25 MB of RAM; nothing listens on `PANEL_PORT`, so point the domain at `2053`). See [Costs](#costs) |
 | `BACKPACK_MONITOR` | No | `true` | `false` does not start BackPack's watchdog, alerts and Telegram bot (about 25 MB of RAM). supervisord still restarts a tunnel whose process exits. See [Costs](#costs) |
 | `XRAY_PANEL` | No | `sanaei` | What runs next to the tunnel: `sanaei` (the 3x-ui panel; `3x-ui` works too) or `rebecca` (only the Rebecca node; `rebecca-node` works too). Any other value stops the container with an error in the log |
@@ -572,10 +572,9 @@ Running it again just redeploys.
 
 #### Afterwards
 
-- The public address `https://<app>.fly.dev/<path>/` shows the BackPack panel.
-- The 3x-ui panel is not public. Run `fly proxy 2053:2053 -a <app>` and open `http://localhost:2053/`. To expose it instead, change `internal_port` to `2053` in `fly.toml`, change the first-login `admin` / `admin` at once, and open the BackPack panel with `fly proxy 7777:7777 -a <app>`.
-- In node mode nothing listens on `2053`: if you set `internal_port` to `2053` earlier, set it to `7777` to see the BackPack panel (or use `fly proxy 7777:7777 -a <app>`).
-- Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the `internal_port`. Do not merge that branch; use the workflow or `fly-deploy.sh`.
+- The public address `https://<app>.fly.dev:7777/<path>/` shows the BackPack panel.
+- The 3x-ui panel is not public. Run `fly proxy 2053:2053 -a <app>`, open `http://localhost:2053/` and change the first-login `admin` / `admin` at once.
+- Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the ports. Do not merge that branch; use the workflow or `fly-deploy.sh`.
 - The script checks the machine count for you. If you ever see two machines in `fly machine list`, run `fly scale count 1`.
 - If you already have an app with two machines and no volume, the cleanest fix is `fly apps destroy <app>` and then running the workflow again. Nothing is lost that a redeploy would not have wiped anyway.
 
@@ -605,15 +604,13 @@ fly machine list                                     # must show exactly ONE mac
 
 #### CDN (Cloudflare) ports
 
-Run the workflow with `cdn_ports` = `yes` (or `CDN_PORTS=yes bash fly-deploy.sh`) to publish the ports Cloudflare proxies, each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
+On Fly.io the ports Cloudflare proxies are **always open** (there is no variable), each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
 
-- The BackPack panel moves to `https://<app>.fly.dev:7777/<path>/` (or your `PANEL_PORT`).
-- `2053` is not published in 3x-ui mode (the panel itself is there). It is in Rebecca mode when `XRAY_PANEL=rebecca` is given to the deploy.
+- `2053` is not open in 3x-ui mode (the panel itself is there). In Rebecca mode `fly-deploy.sh` and the workflow open it when `XRAY_PANEL=rebecca` is given.
 - 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
-- With SlipGate on, `80` and `443` stay with SlipGate.
+- With SlipGate on, `80` and `443` belong to SlipGate.
 - In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
 - Direct (no CDN) IPv4 access to these ports needs a paid dedicated IPv4.
-- A plain `fly deploy` removes these ports; deploy with the workflow or the script.
 - Not possible on Railway.
 
 ## SlipGate (ten tunnels, same app)
@@ -659,13 +656,13 @@ Import the `slipnet://` links into SlipNet. **They contain the password.**
 
 ### What changes
 
-- The BackPack panel moves to `https://<app>.fly.dev:8443/<path>/` (443 goes to NaiveProxy).
+- Ports `80` and `443` go to SlipGate (the other CDN ports and the panel address do not change).
 - Memory becomes 1024 MB (unless you give `memory`) and a dedicated IPv4 is allocated.
 - Inbounds must not use the internal ports `8444`, `8081`, `51080` or `5310`–`5317`.
 
 ### Turning it off
 
-Run the workflow with `slipgate` = `no`. The panel returns to 443 and the memory to normal. Keys stay on the volume. **The dedicated IPv4 is not released and keeps being billed.** If you do not need it (and have no public Rebecca node):
+Run the workflow with `slipgate` = `no`. Ports `80` and `443` return to your inbounds and the memory to normal. Keys stay on the volume. **The dedicated IPv4 is not released and keeps being billed.** If you do not need it (and have no public Rebecca node):
 
 ```bash
 fly ips list -a <app>
@@ -732,7 +729,7 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 | Fly.io shows two machines | `fly scale count 1 -a <app>` (the script does this itself) |
 | The tunnel keeps dropping and reconnecting | Only one container may use a given `TUNNEL_LINK`; a second one takes the connection from the first. Railway: Replicas = 1; Fly.io: one machine; stop any old deployment still running elsewhere |
 | `sysctl` warnings in the tunnel log | Harmless; the container may not change kernel parameters |
-| With SlipGate on, `https://<app>.fly.dev/<path>/` does not open | The panel is on port `8443` |
+| On Fly.io `https://<app>.fly.dev/<path>/` does not open | The panel is on port `7777` (or `PANEL_PORT`) |
 | `[slipgate] ERROR: the firewall could not be set up` | SlipGate is left off on purpose; BackPack works. Report the log in an issue (without links or passwords) |
 | SlipGate links are incomplete in the log | `fly ssh console -a <app> -C slipgate-links` |
 | A DNS tunnel does not connect | Check the `NS` records and `A ns`, try another resolver in SlipNet, and look at `fly logs` |
@@ -826,7 +823,7 @@ Then `http://localhost:7777/k7Hq2mVx9TnPaw/` is the BackPack panel and `http://l
 - **No systemd.** Anything that relies on systemd timers, cron, `ufw` or `iptables` does not work or has no effect inside the container — for example PCK and "restart every N hours" (set that to `0`).
 - **The filesystem is ephemeral** (on Fly.io across restarts too). Only what is in Variables / secrets or on a Volume survives.
 - **The 3x-ui panel port is fixed at `2053`.**
-- **One domain and one Target Port** per service (on Fly.io: one `internal_port` in `fly.toml`), so only one of the two ports (3x-ui or the BackPack panel) is reachable from outside at a time. If your Railway project offers a TCP Proxy, the second port can be exposed as well, but that path has no TLS and is not recommended for an admin panel.
+- **One domain and one Target Port** per service (Railway only), so only one of the two ports (3x-ui or the BackPack panel) is reachable from outside at a time. If your Railway project offers a TCP Proxy, the second port can be exposed as well, but that path has no TLS and is not recommended for an admin panel.
 - The BackPack panel was written mainly for the Iran server; here it runs on the foreign side and is useful for watching this tunnel's status and logs.
 - A KCP tunnel has connected from Railway to an Iran server, but not every BackPack transport and feature has been tried in this container.
 

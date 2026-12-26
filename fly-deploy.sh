@@ -28,10 +28,8 @@
 #   REBECCA_NODE_PUBLIC
 #                     Rebecca only, optional: true publishes the node port on a dedicated IPv4
 #                     (billed monthly). Give it, and a non-default port, on every deploy.
-#   CDN_PORTS         optional: yes publishes the 13 ports Cloudflare proxies, so Xray inbounds can sit
-#                     behind the CDN (the BackPack panel moves to port 7777), no removes them. Empty keeps.
 #   SLIPGATE          optional: yes runs the SlipGate tunnels in this same app (dedicated IPv4,
-#                     billed monthly; the panel moves to port 8443), no removes them. Empty keeps.
+#                     billed monthly; 80 and 443 go to it), no removes them. Empty keeps.
 #   SLIPGATE_DOMAIN, SLIPGATE_USER, SLIPGATE_PASSWORD, SLIPGATE_DISABLE, SLIPGATE_NAIVE_DOMAIN
 #                     optional, see slipgate/README.md. The app keeps the values.
 #   FLY_APP_NAME      app name: lowercase letters, digits and dashes, unique on all of Fly.io
@@ -92,15 +90,6 @@ case "$(printf '%s' "${SLIPGATE:-}" | tr '[:upper:]' '[:lower:]')" in
     *) die "SLIPGATE is '$SLIPGATE'. Use yes or no." ;;
 esac
 
-case "$(printf '%s' "${CDN_PORTS:-}" | tr '[:upper:]' '[:lower:]')" in
-    '') CDN=keep ;;
-    yes|true|1|on) CDN=yes ;;
-    no|false|0|off) CDN=no ;;
-    *) die "CDN_PORTS is '$CDN_PORTS'. Use yes or no." ;;
-esac
-# The ports Cloudflare proxies: plain HTTP, then HTTPS.
-CDN_LIST="80 8080 8880 2052 2082 2086 2095 443 2053 2083 2087 2096 8443"
-
 # Memory is the part of the bill you choose (see FLY_VM_MEMORY above).
 VM_MEMORY=${FLY_VM_MEMORY:-512}
 if ! printf '%s' "$VM_MEMORY" | grep -Eq '^[0-9]+$' || [ "$VM_MEMORY" -lt 256 ] || [ "$VM_MEMORY" -gt 2048 ] || [ $((VM_MEMORY % 256)) -ne 0 ]; then
@@ -142,21 +131,6 @@ else
     if [ "$had_domain" = yes ]; then
         say "SlipGate: turning it off"
         "$FLY" secrets unset --stage --app "$APP" SLIPGATE_DOMAIN >/dev/null
-    fi
-fi
-
-# --- CDN ports on or off: the app remembers it as the secret CDN_PORTS ---------------------------
-had_cdn=no
-if grep -qw CDN_PORTS <<<"$app_secrets"; then had_cdn=yes; fi
-if [ "$CDN" = keep ]; then CDN=$had_cdn; fi
-if [ "$CDN" = yes ]; then
-    CDN_PORTS=yes
-    say "CDN ports: on"
-else
-    CDN_PORTS=""
-    if [ "$had_cdn" = yes ]; then
-        say "CDN ports: turning them off"
-        "$FLY" secrets unset --stage --app "$APP" CDN_PORTS >/dev/null
     fi
 fi
 
@@ -204,7 +178,7 @@ fi
 secrets=()
 set_names=()   # only these are printed: a value may hold a private key
 for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD \
-            XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT CDN_PORTS \
+            XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT \
             REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP \
             SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN; do
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); set_names+=("$name"); fi
@@ -232,13 +206,10 @@ if [ "$PUBLIC" = yes ]; then
     [ "$panel" != sanaei ] || die "REBECCA_NODE_PUBLIC=true is only for XRAY_PANEL=rebecca."
     valid_port "$NODE_PORT" || die "REBECCA_NODE_PORT must be a number from 1 to 65535."
     case "$NODE_PORT" in
-        80|443|62051|"${PANEL_PORT:-7777}") die "REBECCA_NODE_PORT $NODE_PORT is already used." ;;
+        80|443|8080|8880|2052|2082|2083|2086|2087|2095|2096|8443|62051|"${PANEL_PORT:-7777}") die "REBECCA_NODE_PORT $NODE_PORT is already used." ;;
     esac
     if [ "$SG" = yes ]; then
-        case "$NODE_PORT" in 53|8443|8444|8081) die "REBECCA_NODE_PORT $NODE_PORT is used by SlipGate." ;; esac
-    fi
-    if [ "$CDN" = yes ] && grep -qw "$NODE_PORT" <<<"$CDN_LIST"; then
-        die "REBECCA_NODE_PORT $NODE_PORT is one of the CDN ports. Pick another."
+        case "$NODE_PORT" in 53|8444|8081) die "REBECCA_NODE_PORT $NODE_PORT is used by SlipGate." ;; esac
     fi
 fi
 CFG=fly.deploy.toml
@@ -253,77 +224,54 @@ grep -q "^[[:space:]]*memory = \"${VM_MEMORY}mb\"\$" "$CFG" || die "fly.toml mus
 args=(deploy --config "$CFG" --app "$APP" --remote-only --ha=false)
 # --env and the edited config only last for one deploy, so both always match each other.
 if [ -n "${PANEL_PORT:-}" ]; then
-    sed -i.bak "s|^\([[:space:]]*internal_port = \)7777$|\1$PANEL_PORT|" "$CFG" && rm -f "$CFG.bak"
     args+=(--env "PANEL_PORT=$PANEL_PORT")
 fi
-if [ "$PUBLIC" = yes ]; then
-    cat >>"$CFG" <<TOML
-
-[[services]]
-  protocol = "tcp"
-  internal_port = $NODE_PORT
-  auto_stop_machines = "off"
-  auto_start_machines = false
-  min_machines_running = 1
-
-  [[services.ports]]
-    port = $NODE_PORT
-TOML
-    args+=(--env REBECCA_NODE_PUBLIC=true)
-fi
-if [ "$PUBLIC" = yes ] || [ "$SG" = yes ]; then
-    ips=$("$FLY" ips list --app "$APP" --json)
-    if ! python3 -c 'import json,sys
-sys.exit(0 if any(str({k.lower(): v for k, v in i.items()}.get("type", "")).lower() == "v4" for i in json.loads(sys.argv[1]) or []) else 1)' "$ips"; then
-        say "Allocating a dedicated IPv4 (billed monthly) ..."
-        "$FLY" ips allocate-v4 --app "$APP" --yes
-    fi
-fi
-# A list of the CDN ports that get published, and why the others do not.
-CDN_OPEN="" CDN_SKIPPED=""
+# The public ports: written afresh in place of the ones at the end of fly.toml.
+grep -q '^# --- public ports ---$' "$CFG" || die "fly.toml must keep its '# --- public ports ---' line."
+sed -i.bak '/^# --- public ports ---$/,$d' "$CFG" && rm -f "$CFG.bak"
 service() {  # <protocol> <public port> <internal port> [handlers]
     printf '\n[[services]]\n  protocol = "%s"\n  internal_port = %s\n  auto_stop_machines = "off"\n  auto_start_machines = false\n  min_machines_running = 1\n\n  [[services.ports]]\n    port = %s\n' "$1" "$3" "$2"
     [ -z "${4:-}" ] || printf '    handlers = %s\n' "$4"
 }
-if [ "$SG" = yes ] || [ "$CDN" = yes ]; then
-    # NaiveProxy and the CDN ports need the raw ports 443 and 80, so the panel's public address
-    # moves: to its own port with CDN ports on (8443 is one of them), else to 8443.
-    panel_port=${PANEL_PORT:-7777}
-    PANEL_PUBLIC=8443
-    [ "$CDN" != yes ] || PANEL_PUBLIC=$panel_port
-    awk '/^\[http_service\]/ {skip=1; next} skip && /^\[/ {skip=0} !skip' "$CFG" > "$CFG.tmp" && mv "$CFG.tmp" "$CFG"
-    service tcp "$PANEL_PUBLIC" "$panel_port" '["tls", "http"]' >>"$CFG"
+panel_port=${PANEL_PORT:-7777}
+if [ "$SG" = yes ]; then
+    case "$panel_port" in 53|80|443) die "PANEL_PORT $panel_port is used by SlipGate." ;; esac
 fi
+service tcp "$panel_port" "$panel_port" '["tls", "http"]' >>"$CFG"
 if [ "$SG" = yes ]; then
     { service udp 53 53; service tcp 443 8444; service tcp 80 8081; } >>"$CFG"
 fi
-if [ "$CDN" = yes ]; then
-    for p in $CDN_LIST; do
-        if [ "$p" = "$panel_port" ]; then
-            CDN_SKIPPED="$CDN_SKIPPED $p(BackPack-panel)"
-        elif [ "$SG" = yes ] && { [ "$p" = 80 ] || [ "$p" = 443 ]; }; then
-            CDN_SKIPPED="$CDN_SKIPPED $p(SlipGate)"
-        elif [ "$p" = 2053 ] && [ "$panel" != rebecca ]; then
-            # the 3x-ui panel listens here, with admin/admin until you change it: never publish it
-            CDN_SKIPPED="$CDN_SKIPPED $p(3x-ui-panel)"
-        elif [ "$p" = "$NODE_PORT" ]; then
-            CDN_SKIPPED="$CDN_SKIPPED $p(Rebecca-node)"
-        else
-            # no handlers: the bytes reach Xray as they are, and Xray does TLS itself
-            service tcp "$p" "$p" >>"$CFG"
-            CDN_OPEN="$CDN_OPEN $p"
-        fi
-    done
-    # Cloudflare reaches the ports on the app's IPv6 (free); the panel also needs an IPv4.
-    ips=$("$FLY" ips list --app "$APP" --json)
-    has_ip() {  # <type>...
-        python3 -I -c 'import json,sys
+# The ports Cloudflare proxies (plain HTTP, then HTTPS), for Xray inbounds. No handlers: the bytes
+# reach Xray as they are.
+CDN_OPEN=""
+for p in 80 8080 8880 2052 2082 2086 2095 443 2053 2083 2087 2096 8443; do
+    [ "$p" != "$panel_port" ] || continue
+    if [ "$SG" = yes ] && { [ "$p" = 80 ] || [ "$p" = 443 ]; }; then continue; fi
+    # the 3x-ui panel listens on 2053, with admin/admin until you change it: never publish it
+    if [ "$p" = 2053 ] && [ "$panel" != rebecca ]; then continue; fi
+    service tcp "$p" "$p" >>"$CFG"
+    CDN_OPEN="$CDN_OPEN $p"
+done
+if [ "$PUBLIC" = yes ]; then
+    service tcp "$NODE_PORT" "$NODE_PORT" >>"$CFG"
+    args+=(--env REBECCA_NODE_PUBLIC=true)
+fi
+
+# --- addresses ---
+ips=$("$FLY" ips list --app "$APP" --json)
+has_ip() {  # <type>...
+    python3 -I -c 'import json,sys
 have={str({k.lower(): v for k, v in i.items()}.get("type", "")).lower() for i in json.loads(sys.argv[1]) or []}
 sys.exit(0 if have & set(sys.argv[2:]) else 1)' "$ips" "$@"
-    }
-    has_ip v6 || "$FLY" ips allocate-v6 --app "$APP"
-    has_ip v4 shared_v4 || "$FLY" ips allocate-v4 --shared --app "$APP"
+}
+if { [ "$PUBLIC" = yes ] || [ "$SG" = yes ]; } && ! has_ip v4; then
+    say "Allocating a dedicated IPv4 (billed monthly) ..."
+    "$FLY" ips allocate-v4 --app "$APP" --yes
+    ips=$("$FLY" ips list --app "$APP" --json)
 fi
+# Cloudflare reaches the ports on the app's IPv6 (free); the panel also needs an IPv4 (shared: free).
+has_ip v6 || "$FLY" ips allocate-v6 --app "$APP" || say "NOTE: no IPv6 was allocated. Run: fly ips allocate-v6 -a $APP"
+has_ip v4 shared_v4 || "$FLY" ips allocate-v4 --shared --app "$APP" || say "NOTE: no IPv4 was allocated. Run: fly ips allocate-v4 --shared -a $APP"
 say "Deploying ..."
 "$FLY" "${args[@]}"
 
@@ -345,47 +293,26 @@ else
     say "NOTE: python3 not found, could not count machines. Check: fly machine list -a $APP (it must show ONE)."
 fi
 
-# Which panel the public address shows depends on internal_port in fly.toml (7777 or 2053).
-PORT=$(sed -n 's/^[[:space:]]*internal_port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' fly.toml | head -n 1)
 # XRAY_PANEL not given: a value set by an earlier deploy is still on the app. Only the names of
 # secrets can be read back, not their values.
 names=$("$FLY" secrets list --app "$APP" 2>/dev/null || true)
 if [ -z "$panel" ]; then
     if grep -qw XRAY_PANEL <<<"$names"; then panel=earlier; else panel=sanaei; fi
 fi
-case "$panel" in
-    sanaei)  XNAME="3x-ui panel  "; XLOGIN="(first login: admin / admin - change it at once)" ;;
-    *)       XNAME="Xray panel   "; XLOGIN="(the mode chosen earlier with XRAY_PANEL; a Rebecca node has no panel here)" ;;
-esac
 say ""
 say "Done."
-[ "$SG" = no ] || [ "$CDN" = yes ] || say "  (SlipGate is on: the BackPack panel is on port 8443, see the SlipGate lines below.)"
-if [ "$CDN" = yes ]; then
-    say "  BackPack panel : https://$APP.fly.dev:$PANEL_PUBLIC/<path>/"
-    say "  CDN ports      :$CDN_OPEN"
-    [ -z "$CDN_SKIPPED" ] || say "  Not published  :$CDN_SKIPPED"
-    say "  Cloudflare     : add a proxied AAAA record with this app's IPv6 (fly ips list -a $APP)."
-    [ "$panel" = rebecca ] || say "  3x-ui panel    : not public. Run  fly proxy 2053:2053 -a $APP  and open http://localhost:2053/"
-elif [ "$panel" = rebecca ]; then
-    if [ "$PORT" = 7777 ]; then
-        say "  BackPack panel : https://$APP.fly.dev/<path>/"
-    else
-        say "  BackPack panel : not public. Run  fly proxy 7777:7777 -a $APP  and open http://localhost:7777/<path>/"
-        say "                   (nothing answers on public port $PORT in this mode; internal_port = 7777 in fly.toml publishes this panel)"
-    fi
+say "  BackPack panel : https://$APP.fly.dev:$panel_port/<path>/"
+say "  CDN ports      :$CDN_OPEN"
+say "  Cloudflare     : add a proxied AAAA record with this app's IPv6 (fly ips list -a $APP)."
+if [ "$panel" = rebecca ]; then
     say "  Rebecca node   : no panel here. On the Iran server forward e.g. 127.0.0.1:62060=127.0.0.1:62050 in the tunnel,"
     say "                   then add the node in your Rebecca panel with address 127.0.0.1 and control port 62060."
     if [ -z "${REBECCA_NODE_BUNDLE:-}" ] && ! grep -qw REBECCA_NODE_BUNDLE <<<"$names"; then
         say "  NOTE: REBECCA_NODE_BUNDLE is not set on the app. Unless the volume already holds a bundle, the node does not start."
     fi
-elif [ "$PORT" = 2053 ]; then
-    say "  $XNAME  : https://$APP.fly.dev/"
-    say "                   $XLOGIN"
-    say "  BackPack panel : not public. Run  fly proxy 7777:7777 -a $APP  and open http://localhost:7777/<path>/"
 else
-    say "  BackPack panel : https://$APP.fly.dev/<path>/"
-    say "  $XNAME  : not public. Run  fly proxy 2053:2053 -a $APP  and open http://localhost:2053/"
-    say "                   $XLOGIN"
+    say "  3x-ui panel    : not public. Run  fly proxy 2053:2053 -a $APP  and open http://localhost:2053/"
+    [ "$panel" != sanaei ] || say "                   (first login: admin / admin - change it at once)"
 fi
 if [ "$PUBLIC" = yes ]; then
     say "  Node port      : public, $NODE_PORT on the app's dedicated IPv4 (fly ips list -a $APP)"
@@ -397,7 +324,6 @@ for i in json.load(sys.stdin) or []:
     if str(d.get("type","")).lower()=="v4":
         print(d.get("address","")); break')
     dom=${SLIPGATE_DOMAIN:-<your SlipGate domain>}
-    [ "$CDN" = yes ] || say "  SlipGate on, so the BackPack panel is at https://$APP.fly.dev:8443/<path>/ (not on 443)."
     say "  SlipGate DNS records:   A ns.$dom -> $ip   |   A ${SLIPGATE_NAIVE_DOMAIN:-$dom} -> $ip"
     say "                          NS t ts s ss v vs r rs .$dom -> ns.$dom"
     say "  SlipGate client configs: fly logs -a $APP  (lines after '[slipgate] Client configs'),"

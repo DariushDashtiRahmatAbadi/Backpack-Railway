@@ -39,18 +39,6 @@ swap_size_mb = 512
 [[restart]]
   policy = "always"
 
-# With SlipGate on (SLIPGATE_DOMAIN), fly-deploy.sh replaces the section below: the panel moves to
-# port 8443, and UDP 53 and TCP 443 / 80 go to SlipGate (which also needs a dedicated IPv4).
-# The public address shows the BackPack web panel, which answers only under a secret path (printed in the logs).
-# 3x-ui (port 2053) is deliberately not public; reach it with:  fly proxy 2053:2053
-# (to publish it instead, change internal_port to 2053).
-[http_service]
-  internal_port = 7777
-  force_https = true
-  auto_stop_machines = "off"
-  auto_start_machines = false
-  min_machines_running = 1
-
 [[vm]]
   memory = "512mb"
   cpu_kind = "shared"
@@ -62,3 +50,144 @@ swap_size_mb = 512
   source = "xui_data"
   destination = "/etc/x-ui"
   initial_size = "1gb"
+
+# --- public ports ---
+# Keep this part LAST: fly-deploy.sh replaces everything from the line above to the end of the file
+# with the same ports, adjusted to your settings (PANEL_PORT, SlipGate, Rebecca mode).
+#   7777      the BackPack web panel, https://<app>.fly.dev:7777/<path>/ (only under the secret path
+#             printed in the logs)
+#   the rest  the ports Cloudflare proxies, passed through as they are to the same port in the
+#             container, for your Xray inbounds (TLS, if any, is done by Xray)
+# 2053 is not here: the 3x-ui panel listens on it (reach it with: fly proxy 2053:2053).
+# fly-deploy.sh adds it in Rebecca mode, where nothing else uses it.
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 7777
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 7777
+    handlers = ["tls", "http"]
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 80
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 80
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 8080
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 8080
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 8880
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 8880
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 2052
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 2052
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 2082
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 2082
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 2086
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 2086
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 2095
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 2095
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 443
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 443
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 2083
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 2083
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 2087
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 2087
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 2096
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 2096
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 8443
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 8443
