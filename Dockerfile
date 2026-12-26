@@ -110,29 +110,40 @@ RUN set -eux; \
     /usr/local/bin/helpers.sh verify
 
 # Rebecca node (XRAY_PANEL=rebecca): rebecca-node, which a Rebecca panel on another server
-# manages, and the Xray it runs. Both are pinned, and rebecca.sha256 holds the checksum of every
-# file downloaded here: to move to another version, change it here and put the new checksums in
-# that file.
-ARG REBECCA_NODE_VERSION=v1.10.0
+# manages, and the Xray it runs.
+# The node: always the latest release, checked against the .sha256 file published next to it
+# (REBECCA_NODE_VERSION=v1.10.2, say, builds that one instead).
+# Xray: pinned, and rebecca.sha256 holds its checksums: to move to another version, change it here
+# and put the new checksums in that file.
+ARG REBECCA_NODE_VERSION=latest
 ARG REBECCA_XRAY_VERSION=v26.11.9
 COPY rebecca.sha256 /tmp/rebecca/rebecca.sha256
+# The release feed changes when a new node is published, so a build cache never keeps an old one.
+ADD https://github.com/rebeccapanel/rebecca-node/releases.atom /tmp/rebecca/releases.atom
 RUN set -eux; \
     case "$(uname -m)" in \
       x86_64|amd64)  ARCH=amd64; XRAY_ASSET=Xray-linux-64.zip ;; \
       aarch64|arm64) ARCH=arm64; XRAY_ASSET=Xray-linux-arm64-v8a.zip ;; \
       *) echo "unsupported architecture: $(uname -m)"; exit 1 ;; \
     esac; \
-    NODE_ASSET="rebecca-node-${REBECCA_NODE_VERSION}-linux-${ARCH}"; \
+    REPO=https://github.com/rebeccapanel/rebecca-node; \
+    VERSION="$REBECCA_NODE_VERSION"; \
+    if [ "$VERSION" = latest ]; then \
+      url=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$REPO/releases/latest"); \
+      VERSION=${url##*/}; \
+    fi; \
+    case "$VERSION" in v[0-9]*) ;; *) echo "could not find the rebecca-node version (got '$VERSION')"; exit 1 ;; esac; \
+    NODE_ASSET="rebecca-node-${VERSION}-linux-${ARCH}"; \
     cd /tmp/rebecca; \
-    curl -fsSL -o "$NODE_ASSET" "https://github.com/rebeccapanel/rebecca-node/releases/download/${REBECCA_NODE_VERSION}/${NODE_ASSET}"; \
+    curl -fsSL -o "$NODE_ASSET" "$REPO/releases/download/${VERSION}/${NODE_ASSET}"; \
+    curl -fsSL -o node.sha256 "$REPO/releases/download/${VERSION}/${NODE_ASSET}.sha256"; \
+    echo "$(awk '{print $1; exit}' node.sha256)  ${NODE_ASSET}" | sha256sum -c -; \
     curl -fsSL -o "$XRAY_ASSET" "https://github.com/XTLS/Xray-core/releases/download/${REBECCA_XRAY_VERSION}/${XRAY_ASSET}"; \
-    for asset in "$NODE_ASSET" "$XRAY_ASSET"; do \
-      line=$(grep -E "[[:space:]]${asset}\$" rebecca.sha256) || { echo "rebecca.sha256 has no checksum for ${asset}"; exit 1; }; \
-      echo "$line" | sha256sum -c -; \
-    done; \
+    line=$(grep -E "[[:space:]]${XRAY_ASSET}\$" rebecca.sha256) || { echo "rebecca.sha256 has no checksum for ${XRAY_ASSET}"; exit 1; }; \
+    echo "$line" | sha256sum -c -; \
     mkdir -p /opt/rebecca/node /opt/rebecca/xray; \
     install -m 0755 "$NODE_ASSET" /opt/rebecca/node/rebecca-node; \
-    echo "${REBECCA_NODE_VERSION#v}" > /opt/rebecca/node/VERSION; \
+    echo "${VERSION#v}" > /opt/rebecca/node/VERSION; \
     unzip -q "$XRAY_ASSET" xray geoip.dat geosite.dat -d /opt/rebecca/xray; \
     chmod 0755 /opt/rebecca/xray/xray; \
     # The node's data goes into the volume that already keeps 3x-ui's database
