@@ -28,6 +28,8 @@
 #   REBECCA_NODE_PUBLIC
 #                     Rebecca only, optional: true publishes the node port on a dedicated IPv4
 #                     (billed monthly). Give it, and a non-default port, on every deploy.
+#   CDN_PORTS         optional: yes publishes the 13 ports Cloudflare proxies, so Xray inbounds can sit
+#                     behind the CDN (the BackPack panel moves to port 7777), no removes them. Empty keeps.
 #   SLIPGATE          optional: yes runs the SlipGate tunnels in this same app (dedicated IPv4,
 #                     billed monthly; the panel moves to port 8443), no removes them. Empty keeps.
 #   SLIPGATE_DOMAIN, SLIPGATE_USER, SLIPGATE_PASSWORD, SLIPGATE_DISABLE, SLIPGATE_NAIVE_DOMAIN
@@ -90,6 +92,15 @@ case "$(printf '%s' "${SLIPGATE:-}" | tr '[:upper:]' '[:lower:]')" in
     *) die "SLIPGATE is '$SLIPGATE'. Use yes or no." ;;
 esac
 
+case "$(printf '%s' "${CDN_PORTS:-}" | tr '[:upper:]' '[:lower:]')" in
+    '') CDN=keep ;;
+    yes|true|1|on) CDN=yes ;;
+    no|false|0|off) CDN=no ;;
+    *) die "CDN_PORTS is '$CDN_PORTS'. Use yes or no." ;;
+esac
+# The ports Cloudflare proxies: plain HTTP, then HTTPS.
+CDN_LIST="80 8080 8880 2052 2082 2086 2095 443 2053 2083 2087 2096 8443"
+
 # Memory is the part of the bill you choose (see FLY_VM_MEMORY above).
 VM_MEMORY=${FLY_VM_MEMORY:-512}
 if ! printf '%s' "$VM_MEMORY" | grep -Eq '^[0-9]+$' || [ "$VM_MEMORY" -lt 256 ] || [ "$VM_MEMORY" -gt 2048 ] || [ $((VM_MEMORY % 256)) -ne 0 ]; then
@@ -131,6 +142,21 @@ else
     if [ "$had_domain" = yes ]; then
         say "SlipGate: turning it off"
         "$FLY" secrets unset --stage --app "$APP" SLIPGATE_DOMAIN >/dev/null
+    fi
+fi
+
+# --- CDN ports on or off: the app remembers it as the secret CDN_PORTS ---------------------------
+had_cdn=no
+if grep -qw CDN_PORTS <<<"$app_secrets"; then had_cdn=yes; fi
+if [ "$CDN" = keep ]; then CDN=$had_cdn; fi
+if [ "$CDN" = yes ]; then
+    CDN_PORTS=yes
+    say "CDN ports: on"
+else
+    CDN_PORTS=""
+    if [ "$had_cdn" = yes ]; then
+        say "CDN ports: turning them off"
+        "$FLY" secrets unset --stage --app "$APP" CDN_PORTS >/dev/null
     fi
 fi
 
@@ -178,7 +204,7 @@ fi
 secrets=()
 set_names=()   # only these are printed: a value may hold a private key
 for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD \
-            XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT \
+            XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT CDN_PORTS \
             REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP \
             SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN; do
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); set_names+=("$name"); fi
@@ -210,6 +236,9 @@ if [ "$PUBLIC" = yes ]; then
     esac
     if [ "$SG" = yes ]; then
         case "$NODE_PORT" in 53|8443|8444|8081) die "REBECCA_NODE_PORT $NODE_PORT is used by SlipGate." ;; esac
+    fi
+    if [ "$CDN" = yes ] && grep -qw "$NODE_PORT" <<<"$CDN_LIST"; then
+        die "REBECCA_NODE_PORT $NODE_PORT is one of the CDN ports. Pick another."
     fi
 fi
 CFG=fly.deploy.toml
@@ -250,15 +279,50 @@ sys.exit(0 if any(str({k.lower(): v for k, v in i.items()}.get("type", "")).lowe
         "$FLY" ips allocate-v4 --app "$APP" --yes
     fi
 fi
-if [ "$SG" = yes ]; then
-    # NaiveProxy needs the raw ports 443 and 80, so the panel's public address moves to port 8443.
+# A list of the CDN ports that get published, and why the others do not.
+CDN_OPEN="" CDN_SKIPPED=""
+service() {  # <protocol> <public port> <internal port> [handlers]
+    printf '\n[[services]]\n  protocol = "%s"\n  internal_port = %s\n  auto_stop_machines = "off"\n  auto_start_machines = false\n  min_machines_running = 1\n\n  [[services.ports]]\n    port = %s\n' "$1" "$3" "$2"
+    [ -z "${4:-}" ] || printf '    handlers = %s\n' "$4"
+}
+if [ "$SG" = yes ] || [ "$CDN" = yes ]; then
+    # NaiveProxy and the CDN ports need the raw ports 443 and 80, so the panel's public address
+    # moves: to its own port with CDN ports on (8443 is one of them), else to 8443.
     panel_port=${PANEL_PORT:-7777}
+    PANEL_PUBLIC=8443
+    [ "$CDN" != yes ] || PANEL_PUBLIC=$panel_port
     awk '/^\[http_service\]/ {skip=1; next} skip && /^\[/ {skip=0} !skip' "$CFG" > "$CFG.tmp" && mv "$CFG.tmp" "$CFG"
-    service() {  # <protocol> <public port> <internal port> [handlers]
-        printf '\n[[services]]\n  protocol = "%s"\n  internal_port = %s\n  auto_stop_machines = "off"\n  auto_start_machines = false\n  min_machines_running = 1\n\n  [[services.ports]]\n    port = %s\n' "$1" "$3" "$2"
-        [ -z "${4:-}" ] || printf '    handlers = %s\n' "$4"
+    service tcp "$PANEL_PUBLIC" "$panel_port" '["tls", "http"]' >>"$CFG"
+fi
+if [ "$SG" = yes ]; then
+    { service udp 53 53; service tcp 443 8444; service tcp 80 8081; } >>"$CFG"
+fi
+if [ "$CDN" = yes ]; then
+    for p in $CDN_LIST; do
+        if [ "$p" = "$panel_port" ]; then
+            CDN_SKIPPED="$CDN_SKIPPED $p(BackPack-panel)"
+        elif [ "$SG" = yes ] && { [ "$p" = 80 ] || [ "$p" = 443 ]; }; then
+            CDN_SKIPPED="$CDN_SKIPPED $p(SlipGate)"
+        elif [ "$p" = 2053 ] && [ "$panel" != rebecca ]; then
+            # the 3x-ui panel listens here, with admin/admin until you change it: never publish it
+            CDN_SKIPPED="$CDN_SKIPPED $p(3x-ui-panel)"
+        elif [ "$p" = "$NODE_PORT" ]; then
+            CDN_SKIPPED="$CDN_SKIPPED $p(Rebecca-node)"
+        else
+            # no handlers: the bytes reach Xray as they are, and Xray does TLS itself
+            service tcp "$p" "$p" >>"$CFG"
+            CDN_OPEN="$CDN_OPEN $p"
+        fi
+    done
+    # Cloudflare reaches the ports on the app's IPv6 (free); the panel also needs an IPv4.
+    ips=$("$FLY" ips list --app "$APP" --json)
+    has_ip() {  # <type>...
+        python3 -I -c 'import json,sys
+have={str({k.lower(): v for k, v in i.items()}.get("type", "")).lower() for i in json.loads(sys.argv[1]) or []}
+sys.exit(0 if have & set(sys.argv[2:]) else 1)' "$ips" "$@"
     }
-    { service tcp 8443 "$panel_port" '["tls", "http"]'; service udp 53 53; service tcp 443 8444; service tcp 80 8081; } >>"$CFG"
+    has_ip v6 || "$FLY" ips allocate-v6 --app "$APP"
+    has_ip v4 shared_v4 || "$FLY" ips allocate-v4 --shared --app "$APP"
 fi
 say "Deploying ..."
 "$FLY" "${args[@]}"
@@ -295,8 +359,14 @@ case "$panel" in
 esac
 say ""
 say "Done."
-[ "$SG" = no ] || say "  (SlipGate is on: the BackPack panel is on port 8443, see the SlipGate lines below.)"
-if [ "$panel" = rebecca ]; then
+[ "$SG" = no ] || [ "$CDN" = yes ] || say "  (SlipGate is on: the BackPack panel is on port 8443, see the SlipGate lines below.)"
+if [ "$CDN" = yes ]; then
+    say "  BackPack panel : https://$APP.fly.dev:$PANEL_PUBLIC/<path>/"
+    say "  CDN ports      :$CDN_OPEN"
+    [ -z "$CDN_SKIPPED" ] || say "  Not published  :$CDN_SKIPPED"
+    say "  Cloudflare     : add a proxied AAAA record with this app's IPv6 (fly ips list -a $APP)."
+    [ "$panel" = rebecca ] || say "  3x-ui panel    : not public. Run  fly proxy 2053:2053 -a $APP  and open http://localhost:2053/"
+elif [ "$panel" = rebecca ]; then
     if [ "$PORT" = 7777 ]; then
         say "  BackPack panel : https://$APP.fly.dev/<path>/"
     else
@@ -327,7 +397,7 @@ for i in json.load(sys.stdin) or []:
     if str(d.get("type","")).lower()=="v4":
         print(d.get("address","")); break')
     dom=${SLIPGATE_DOMAIN:-<your SlipGate domain>}
-    say "  SlipGate on, so the BackPack panel is at https://$APP.fly.dev:8443/<path>/ (not on 443)."
+    [ "$CDN" = yes ] || say "  SlipGate on, so the BackPack panel is at https://$APP.fly.dev:8443/<path>/ (not on 443)."
     say "  SlipGate DNS records:   A ns.$dom -> $ip   |   A ${SLIPGATE_NAIVE_DOMAIN:-$dom} -> $ip"
     say "                          NS t ts s ss v vs r rs .$dom -> ns.$dom"
     say "  SlipGate client configs: fly logs -a $APP  (lines after '[slipgate] Client configs'),"

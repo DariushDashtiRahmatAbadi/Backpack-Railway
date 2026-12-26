@@ -76,6 +76,11 @@ on:
         type: choice
         default: default
         options: [default, "true", "false"]
+      cdn_ports:
+        description: "Open the Cloudflare CDN ports for Xray inbounds: yes, no, or default (keep; variable CDN_PORTS)"
+        type: choice
+        default: default
+        options: [default, "yes", "no"]
       slipgate:
         description: "SlipGate in the same app: yes, no, or default (keep; variable SLIPGATE)"
         type: choice
@@ -161,6 +166,7 @@ jobs:
           BACKPACK_WEBUI: ${{ inputs.backpack_webui != 'default' && inputs.backpack_webui || vars.BACKPACK_WEBUI }}
           BACKPACK_MONITOR: ${{ inputs.backpack_monitor != 'default' && inputs.backpack_monitor || vars.BACKPACK_MONITOR }}
           REBECCA_CONTROL_BOOTSTRAP: ${{ inputs.rebecca_control_bootstrap || secrets.REBECCA_CONTROL_BOOTSTRAP }}
+          CDN_PORTS: ${{ inputs.cdn_ports != 'default' && inputs.cdn_ports || vars.CDN_PORTS }}
           SLIPGATE: ${{ inputs.slipgate != 'default' && inputs.slipgate || vars.SLIPGATE }}
           SLIPGATE_DOMAIN: ${{ inputs.slipgate_domain || vars.SLIPGATE_DOMAIN }}
           SLIPGATE_PASSWORD: ${{ inputs.slipgate_password || secrets.SLIPGATE_PASSWORD }}

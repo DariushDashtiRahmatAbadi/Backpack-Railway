@@ -610,6 +610,7 @@ fly tokens create org -o personal -x 8760h
 | `rebecca_node_bundle` | بستهٔ نصب نود | Secret |
 | `rebecca_control_bootstrap` | فایل bootstrap | Secret |
 | `rebecca_node_public` | اتصال مستقیم پنل به نود (IPv4 اختصاصی پولی) | `false` |
+| `cdn_ports` | باز کردن [پورت‌های CDN](#پورتهای-cdn-کلادفلر): `yes`، `no` یا `default` | وضعیت قبلی app |
 | `slipgate` | `yes`، `no` یا `default` | وضعیت قبلی app |
 | `slipgate_domain` | دامنهٔ SlipGate | مقدار قبلی |
 | `slipgate_password` | رمز SlipGate | Secret یا خودکار |
@@ -621,6 +622,24 @@ fly tokens create org -o personal -x 8760h
 - Secret `TUNNEL_LINK` (یا `TEST_LINK`) در هر دیپلوی لازم است، حتی اگر فقط SlipGate را عوض می‌کنی.
 
 **Variables** اختیاری (تب *Variables* همان صفحه): `FLY_APP_NAME` (نام app؛ باید در Fly یکتا باشد)، `FLY_REGION` (پیش‌فرض `fra`؛ اگر app از قبل وجود داشته باشد، region ماشین همان استفاده می‌شود و مقدار متفاوت اسکریپت را با توضیح متوقف می‌کند، چون Volume فقط در region همان ماشین کار می‌کند)، `FLY_ORG` (پیش‌فرض `personal`)، `FLY_VM_MEMORY` (پیش‌فرض `512`؛ `256` فقط برای نود ربکا است، [هزینه‌ها](#هزینهها))، `XRAY_PANEL` (`sanaei` یا `rebecca`)، و `FLY_AUTODEPLOY` = `true` برای دیپلوی دوباره با هر push. بعد از **Sync fork** هم workflow را دوباره اجرا کن (یا از `FLY_AUTODEPLOY` استفاده کن).
+
+#### پورت‌های CDN (کلادفلر)
+
+با `cdn_ports` = `yes` (یا `CDN_PORTS=yes bash fly-deploy.sh`) این پورت‌ها به همان پورت داخل کانتینر می‌رسند و می‌توانی در 3x-ui یا پنل ربکا روی آن‌ها inbound بسازی:
+
+| نوع | پورت‌ها |
+|---|---|
+| بدون TLS | `80` `8080` `8880` `2052` `2082` `2086` `2095` |
+| با TLS | `443` `2053` `2083` `2087` `2096` `8443` |
+
+- **پنل BackPack جابه‌جا می‌شود:** `https://<app>.fly.dev:7777/<path>/` (یا `PANEL_PORT` تو).
+- `2053` در حالت 3x-ui باز نمی‌شود، چون خود پنل روی آن است. در حالت ربکا باز است، به شرطی که `xray_panel` = `rebecca` (یا Variable `XRAY_PANEL`) داده شده باشد.
+- در 3x-ui سرویس subscription به‌طور پیش‌فرض روی `2096` است؛ برای inbound روی `2096` اول پورتش را عوض کن.
+- با SlipGate، `80` و `443` مال SlipGate می‌ماند.
+- **کلادفلر:** یک رکورد `AAAA` با IPv6 برنامه (`fly ips list -a <app>`) بساز و Proxy را روشن کن. برای پورت‌های TLS حالت SSL/TLS را `Full` بگذار و روی inbound گواهی TLS بده. اگر حالت `Flexible` باشد کلادفلر بدون TLS وصل می‌شود.
+- اتصال مستقیم (بدون CDN) با IPv4 به این پورت‌ها نیاز به IPv4 اختصاصی پولی دارد: `fly ips allocate-v4 -a <app>`.
+- دیپلوی باید با workflow یا `fly-deploy.sh` باشد؛ `fly deploy` ساده این پورت‌ها را برمی‌دارد.
+- Railway این امکان را ندارد (فقط HTTPS روی 443 و یک TCP Proxy با پورت تصادفی).
 
 #### از روی کامپیوتر خودت
 

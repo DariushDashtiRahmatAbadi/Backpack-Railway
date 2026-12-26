@@ -603,6 +603,19 @@ fly machine list                                     # must show exactly ONE mac
 
 <a id="slipgate"></a>
 
+#### CDN (Cloudflare) ports
+
+Run the workflow with `cdn_ports` = `yes` (or `CDN_PORTS=yes bash fly-deploy.sh`) to publish the ports Cloudflare proxies, each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
+
+- The BackPack panel moves to `https://<app>.fly.dev:7777/<path>/` (or your `PANEL_PORT`).
+- `2053` is not published in 3x-ui mode (the panel itself is there). It is in Rebecca mode when `XRAY_PANEL=rebecca` is given to the deploy.
+- 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
+- With SlipGate on, `80` and `443` stay with SlipGate.
+- In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
+- Direct (no CDN) IPv4 access to these ports needs a paid dedicated IPv4.
+- A plain `fly deploy` removes these ports; deploy with the workflow or the script.
+- Not possible on Railway.
+
 ## SlipGate (ten tunnels, same app)
 
 [SlipGate](https://github.com/anonvector/slipgate) runs in the **same Fly.io app and machine** as this project, with completely separate connections: it does not go through the BackPack tunnel or the Iran server. Users connect with the **SlipNet** app.
