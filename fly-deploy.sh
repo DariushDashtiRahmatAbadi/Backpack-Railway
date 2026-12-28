@@ -32,6 +32,8 @@
 #                     billed monthly; the panel moves to port 8443), no removes them. Empty keeps.
 #   SLIPGATE_DOMAIN, SLIPGATE_USER, SLIPGATE_PASSWORD, SLIPGATE_DISABLE, SLIPGATE_NAIVE_DOMAIN
 #                     optional, see slipgate/README.md. The app keeps the values.
+#   GOOSE             optional: yes runs the GooseRelayVPN server on port 9443, no removes it.
+#                     Empty keeps. The key is generated and printed in the logs.
 #   FLY_APP_NAME      app name: lowercase letters, digits and dashes, unique on all of Fly.io
 #                     (in GitHub Actions the default is backpack-<repository owner>)
 #   FLY_REGION        Fly region code (default: fra; an app that already has machines keeps their region)
@@ -90,6 +92,13 @@ case "$(printf '%s' "${SLIPGATE:-}" | tr '[:upper:]' '[:lower:]')" in
     *) die "SLIPGATE is '$SLIPGATE'. Use yes or no." ;;
 esac
 
+case "$(printf '%s' "${GOOSE:-}" | tr '[:upper:]' '[:lower:]')" in
+    '') GR=keep ;;
+    yes|true|1|on) GR=yes ;;
+    no|false|0|off) GR=no ;;
+    *) die "GOOSE is '$GOOSE'. Use yes or no." ;;
+esac
+
 # Memory is the part of the bill you choose (see FLY_VM_MEMORY above).
 VM_MEMORY=${FLY_VM_MEMORY:-512}
 if ! printf '%s' "$VM_MEMORY" | grep -Eq '^[0-9]+$' || [ "$VM_MEMORY" -lt 256 ] || [ "$VM_MEMORY" -gt 2048 ] || [ $((VM_MEMORY % 256)) -ne 0 ]; then
@@ -132,6 +141,19 @@ else
         say "SlipGate: turning it off"
         "$FLY" secrets unset --stage --app "$APP" SLIPGATE_DOMAIN >/dev/null
     fi
+fi
+
+# --- GooseRelayVPN on or off: the app remembers it as the secret GOOSE ---------------------------------
+had_goose=no
+if grep -qw GOOSE <<<"$app_secrets"; then had_goose=yes; fi
+[ "$GR" != keep ] || GR=$had_goose
+GOOSE=""
+if [ "$GR" = yes ]; then
+    GOOSE=yes
+    say "GooseRelayVPN: on (port 9443)"
+elif [ "$had_goose" = yes ]; then
+    say "GooseRelayVPN: turning it off"
+    "$FLY" secrets unset --stage --app "$APP" GOOSE >/dev/null
 fi
 
 # --- region of the machines the app already has ---------------------------------------------------
@@ -180,7 +202,7 @@ set_names=()   # only these are printed: a value may hold a private key
 for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD \
             XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT \
             REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP \
-            SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN; do
+            SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN GOOSE; do
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); set_names+=("$name"); fi
 done
 say "Setting secrets: $(IFS=,; printf '%s' "${set_names[*]}")"
@@ -211,6 +233,10 @@ if [ "$PUBLIC" = yes ]; then
     if [ "$SG" = yes ]; then
         case "$NODE_PORT" in 53|8443|8444|8081) die "REBECCA_NODE_PORT $NODE_PORT is used by SlipGate." ;; esac
     fi
+fi
+if [ "$GR" = yes ]; then
+    [ "${PANEL_PORT:-}" != 9443 ] || die "PANEL_PORT 9443 is used by GooseRelayVPN."
+    { [ "$PUBLIC" != yes ] || [ "$NODE_PORT" != 9443 ]; } || die "REBECCA_NODE_PORT 9443 is used by GooseRelayVPN."
 fi
 CFG=fly.deploy.toml
 trap 'rm -f "$CFG"' EXIT
@@ -244,6 +270,8 @@ service tcp "$PANEL_PUBLIC" "$panel_port" '["tls", "http"]' >>"$CFG"
 if [ "$SG" = yes ]; then
     { service udp 53 53; service tcp 443 8444; service tcp 80 8081; } >>"$CFG"
 fi
+# GooseRelayVPN: Fly does the TLS, so Code.gs posts to https://<app>.fly.dev:9443/tunnel
+[ "$GR" != yes ] || service tcp 9443 9443 '["tls", "http"]' >>"$CFG"
 # The ports Cloudflare proxies (plain HTTP, then HTTPS), for Xray inbounds. No handlers: the bytes
 # reach Xray as they are.
 CDN_OPEN=""
@@ -331,6 +359,10 @@ for i in json.load(sys.stdin) or []:
     say "                          NS t ts s ss v vs r rs .$dom -> ns.$dom"
     say "  SlipGate client configs: fly logs -a $APP  (lines after '[slipgate] Client configs'),"
     say "                          or all at once: fly ssh console -a $APP -C slipgate-links"
+fi
+if [ "$GR" = yes ]; then
+    say "  GooseRelayVPN  : https://$APP.fly.dev:9443/tunnel   (key: the '[goose]' lines of fly logs -a $APP)"
+    say "                   Code.gs: fly ssh console -a $APP -C 'goose-info code'"
 fi
 say "  Panel path     : in the logs, the line '[panel] web panel on port ... under /<path>/'"
 say "  Logs           : fly logs -a $APP"

@@ -49,6 +49,20 @@ RUN apt-get update \
 COPY slipgate/entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh
 
+# GooseRelayVPN (optional, GOOSE=yes): only its server, built from the pinned release.
+# https://github.com/kianmhz/GooseRelayVPN (MIT). The commit is checked, go.sum checks the modules.
+FROM golang:1.22-alpine AS goose
+
+ARG GOOSE_VERSION=v1.7.1
+ARG GOOSE_COMMIT=ec72d79c056f9b866ead5bfa2fdaa32381956bdb
+
+RUN set -eux; \
+    apk add --no-cache git; \
+    git clone --depth 1 --branch "$GOOSE_VERSION" https://github.com/kianmhz/GooseRelayVPN /src; \
+    cd /src; \
+    [ "$(git rev-parse HEAD)" = "$GOOSE_COMMIT" ]; \
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$GOOSE_VERSION" -o /goose-server ./cmd/server
+
 # The image that runs.
 FROM ghcr.io/mhsanaei/3x-ui:latest
 
@@ -157,6 +171,11 @@ COPY --from=slipgate / /opt/slipgate
 COPY slipgate/start.sh /usr/local/bin/slipgate-start.sh
 COPY --chmod=0755 slipgate/links.sh /usr/local/bin/slipgate-links
 COPY slipgate/panel-slipgate.conf /usr/local/share/backpack-railway/
+COPY --from=goose /goose-server /usr/local/bin/goose-server
+COPY --from=goose /src/apps_script/Code.gs /usr/local/share/backpack-railway/goose-Code.gs
+COPY --chmod=0755 goose/start.sh /usr/local/bin/goose-start.sh
+COPY --chmod=0755 goose/info.sh /usr/local/bin/goose-info
+COPY goose/panel-goose.conf /usr/local/share/backpack-railway/
 COPY fake_systemctl.sh /usr/bin/systemctl
 COPY fake_journalctl.sh /usr/bin/journalctl
 COPY apply-link.sh /usr/local/bin/apply-link.sh

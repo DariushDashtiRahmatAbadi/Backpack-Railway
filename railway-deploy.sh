@@ -13,6 +13,7 @@
 #   TUNNEL_LINK, TEST_LINK, PANEL_PASSWORD, PANEL_PORT, XRAY_PANEL, BACKPACK_WEBUI,
 #   BACKPACK_MONITOR, REBECCA_NODE_BUNDLE, REBECCA_NODE_PORT, REBECCA_NODE_PUBLIC,
 #   REBECCA_NODE_TO_MASTER, REBECCA_CONTROL_BOOTSTRAP   set on the service
+#   GOOSE               yes or no: the GooseRelayVPN server, reached through a TCP proxy on 9443
 #   RAILWAY_PROJECT     project name (default: backpack-<repository owner>)
 #   RAILWAY_SERVICE     service name (default: backpack)
 #   RAILWAY_WORKSPACE   workspace name or ID; needed only to CREATE a project when you have several
@@ -43,6 +44,12 @@ case "$(lower "${XRAY_PANEL:-}")" in
     sanaei|3x-ui|3xui|x-ui|xui) XRAY_PANEL=sanaei ;;
     rebecca|rebecca-node) XRAY_PANEL=rebecca ;;
     *) die "XRAY_PANEL is '$XRAY_PANEL'. Use sanaei or rebecca." ;;
+esac
+case "$(lower "${GOOSE:-}")" in
+    '') GOOSE="" ;;
+    yes|true|1|on) GOOSE=yes ;;
+    no|false|0|off) GOOSE=no ;;
+    *) die "GOOSE is '$GOOSE'. Use yes or no." ;;
 esac
 for name in PANEL_PORT REBECCA_NODE_PORT DOMAIN_PORT; do
     [ -z "${!name:-}" ] || valid_port "${!name}" || die "$name must be a number from 1 to 65535."
@@ -124,7 +131,7 @@ set_var() {  # <name> <value>; the value goes through stdin, never the command l
 set_names=()
 for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD PANEL_PORT XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR \
             REBECCA_NODE_PORT REBECCA_NODE_BUNDLE REBECCA_NODE_PUBLIC REBECCA_NODE_TO_MASTER \
-            REBECCA_CONTROL_BOOTSTRAP; do
+            REBECCA_CONTROL_BOOTSTRAP GOOSE; do
     [ -n "${!name:-}" ] || continue
     set_var "$name" "${!name}"
     set_names+=("$name")
@@ -160,6 +167,19 @@ if [ "$PUBLIC" = yes ]; then
         "$RW" tcp-proxy --service "$SERVICE_ID" create --port "$node_port" >/dev/null
     elif ! grep -qw "$node_port" <<<"$have"; then
         die "The service already has a TCP proxy for port $have. Delete it in Railway, or set REBECCA_NODE_PORT to it."
+    fi
+fi
+
+# A TCP proxy for GooseRelayVPN: Code.gs posts to it.
+if [ "$GOOSE" = yes ]; then
+    proxies=$("$RW" tcp-proxy --service "$SERVICE_ID" list --json)
+    have=$(json 'print(" ".join(str(p["applicationPort"]) for p in data.get("proxies", [])))' <<<"$proxies")
+    if [ -z "$have" ]; then
+        say "Creating a TCP proxy for GooseRelayVPN (port 9443) ..."
+        "$RW" tcp-proxy --service "$SERVICE_ID" create --port 9443 >/dev/null
+    elif ! grep -qw 9443 <<<"$have"; then
+        say "WARNING: the service already has a TCP proxy for port $have, so GooseRelayVPN has no public address."
+        say "         Add one for port 9443 in Railway -> Settings -> Networking, or delete the other one and run this again."
     fi
 fi
 

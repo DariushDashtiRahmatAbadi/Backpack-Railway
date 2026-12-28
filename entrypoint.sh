@@ -41,6 +41,15 @@ if [ -n "${SLIPGATE_DOMAIN:-}" ]; then
     echo "SLIPGATE_DOMAIN is set - SlipGate tunnels run next to BackPack."
 fi
 
+# GooseRelayVPN: its own exit server on port 9443, next to BackPack, when GOOSE=yes.
+case "$(printf '%s' "${GOOSE:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in
+    yes|true|1|on)
+        cp /usr/local/share/backpack-railway/panel-goose.conf /etc/supervisor/panel.d/
+        echo "GOOSE is on - the GooseRelayVPN server runs on port 9443." ;;
+    ''|no|false|0|off) ;;
+    *)  echo "WARNING: GOOSE is '$GOOSE'. Use yes or no; GooseRelayVPN stays off." ;;
+esac
+
 # BackPack's protocol helpers (installed while the image was built): say in the log, with
 # one line each, which ones are there and run. Only a report: the build already refuses an image whose
 # helpers are missing, so this never stops the container.

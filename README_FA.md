@@ -33,6 +33,7 @@
 - [هزینه‌ها](#هزینهها)
 - [Fly.io و Blitz.cloud](#flyio-و-blitzcloud)
 - [SlipGate](#slipgate)
+- [GooseRelayVPN](#goose)
 - [امنیت](#امنیت)
 - [عیب‌یابی](#عیبیابی)
 - [جزئیات فنی](#جزئیات-فنی)
@@ -687,6 +688,23 @@ fly machine list                                     # باید دقیقاً ی�
 
 
 ---
+
+<a id="goose"></a>
+
+## GooseRelayVPN (اختیاری)
+
+[GooseRelayVPN](https://github.com/kianmhz/GooseRelayVPN) یک اتصال جدا از BackPack است: کلاینت (SOCKS5) ← گوگل (Apps Script) ← این سرور ← اینترنت.
+
+**روشن کردن:** متغیر `GOOSE=yes` (در GitHub Actions کادر `goose` = `yes`). کلید خودکار ساخته می‌شود و روی Volume می‌ماند.
+
+1. در لاگ، خط‌های `[goose]` را ببین: کلید، آدرس سرور و `client_config.json`.
+2. در کنسول سرور `goose-info code` را بزن و خروجی را در [script.google.com](https://script.google.com) بگذار. بعد **Deploy ← New deployment ← Web app** با Execute as: Me و دسترسی Anyone.
+3. Deployment ID را در `script_keys` فایل کلاینت بگذار و [کلاینت](https://github.com/kianmhz/GooseRelayVPN/releases) را اجرا کن. پراکسی: `127.0.0.1:1080`.
+
+- **Fly.io:** آدرس `https://<app>.fly.dev:9443/tunnel` است. کنسول: `fly ssh console -a <app> -C 'goose-info code'`.
+- **Railway:** به TCP Proxy روی پورت `9443` نیاز دارد (workflow می‌سازد). بعد از ساختن دستی، دوباره دیپلوی کن. اگر TCP Proxy را نود ربکا گرفته، شاید نتوانی دومی بسازی.
+- محدودیت: حدود ۲۰ هزار درخواست در روز برای هر حساب گوگل، فقط TCP. از حساب اصلی گوگلت استفاده نکن.
+- هر کسی که کلید را داشته باشد به سرویس‌های داخلی همین سرور هم دسترسی دارد؛ کلید را به کسی نده و رمز پیش‌فرض پنل ثنایی را عوض کن.
 
 <a id="slipgate"></a>
 

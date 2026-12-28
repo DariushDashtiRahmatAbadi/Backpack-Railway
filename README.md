@@ -32,6 +32,7 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 - [Costs](#costs)
 - [Fly.io and Blitz.cloud](#flyio-and-blitzcloud)
 - [SlipGate](#slipgate)
+- [GooseRelayVPN](#goose)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 - [Technical details](#technical-details)
@@ -599,6 +600,23 @@ fly machine list                                     # must show exactly ONE mac
 
 
 ---
+
+<a id="goose"></a>
+
+## GooseRelayVPN (optional)
+
+[GooseRelayVPN](https://github.com/kianmhz/GooseRelayVPN) is a connection of its own, separate from BackPack: client (SOCKS5) → Google (Apps Script) → this server → Internet.
+
+**Turn it on:** set the variable `GOOSE=yes` (in GitHub Actions, the `goose` box = `yes`). The key is generated and kept on the volume.
+
+1. Read the `[goose]` lines in the logs: the key, the server address and `client_config.json`.
+2. In the server's console run `goose-info code`, paste the output into [script.google.com](https://script.google.com), then **Deploy → New deployment → Web app**, Execute as: Me, access: Anyone.
+3. Put the Deployment ID in the client's `script_keys` and run the [client](https://github.com/kianmhz/GooseRelayVPN/releases). Proxy: `127.0.0.1:1080`.
+
+- **Fly.io:** the address is `https://<app>.fly.dev:9443/tunnel`. Console: `fly ssh console -a <app> -C 'goose-info code'`.
+- **Railway:** needs a TCP Proxy on port `9443` (the workflow creates it). If you add it by hand, redeploy. If the Rebecca node already uses the TCP Proxy, you may not get a second one.
+- Limits: about 20,000 requests a day per Google account, TCP only. Do not use your main Google account.
+- Whoever has the key can also reach this server's local services: keep it private and change the Sanaei panel's default password.
 
 <a id="slipgate"></a>
 

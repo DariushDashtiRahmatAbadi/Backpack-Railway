@@ -39,6 +39,11 @@ on:
         type: choice
         default: default
         options: [default, "true", "false"]
+      goose:
+        description: "GooseRelayVPN: yes, no, or default (keep; variable GOOSE)"
+        type: choice
+        default: default
+        options: [default, "yes", "no"]
       tunnel_link:
         description: "Setup Link backpack://... (empty = secret TUNNEL_LINK)"
         type: string
@@ -118,6 +123,7 @@ jobs:
           DOMAIN_PORT: ${{ inputs.domain_port != 'default' && inputs.domain_port || vars.DOMAIN_PORT }}
           BACKPACK_WEBUI: ${{ inputs.backpack_webui != 'default' && inputs.backpack_webui || vars.BACKPACK_WEBUI }}
           BACKPACK_MONITOR: ${{ inputs.backpack_monitor != 'default' && inputs.backpack_monitor || vars.BACKPACK_MONITOR }}
+          GOOSE: ${{ inputs.goose != 'default' && inputs.goose || vars.GOOSE }}
           TUNNEL_LINK: ${{ inputs.tunnel_link || secrets.TUNNEL_LINK }}
           TEST_LINK: ${{ inputs.test_link || secrets.TEST_LINK }}
           PANEL_PASSWORD: ${{ inputs.panel_password || secrets.PANEL_PASSWORD }}
