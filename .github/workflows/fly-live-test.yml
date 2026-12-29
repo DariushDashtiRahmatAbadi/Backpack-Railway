@@ -1,0 +1,29 @@
+name: Fly live test (temporary)
+on:
+  push:
+    branches: [claude/fly-live-test]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_ORG: ${{ vars.FLY_ORG }}
+      APP: bp-test-${{ github.run_id }}
+      FLY_APP_NAME: bp-test-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - run: bash ci-live/test.sh
+      - name: Destroy the throwaway app
+        if: always()
+        run: |
+          flyctl apps destroy "bp-test-${{ github.run_id }}" --yes || true
+          if flyctl status -a "bp-test-${{ github.run_id }}" >/dev/null 2>&1; then echo "APP STILL EXISTS"; exit 1; fi
+          echo "throwaway app is gone"
