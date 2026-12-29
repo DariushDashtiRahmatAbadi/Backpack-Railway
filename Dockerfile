@@ -142,15 +142,23 @@ RUN set -eux; \
     esac; \
     REPO=https://github.com/rebeccapanel/rebecca-node; \
     VERSION="$REBECCA_NODE_VERSION"; \
+    cd /tmp/rebecca; \
+    candidates="$VERSION"; \
+    # "latest": a release can be published before its files are uploaded, so older ones stand by
     if [ "$VERSION" = latest ]; then \
       url=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$REPO/releases/latest"); \
-      VERSION=${url##*/}; \
+      newest=${url##*/}; \
+      candidates="$newest $(grep -oE 'releases/tag/v[0-9]+\.[0-9]+\.[0-9]+"' releases.atom | sed 's|.*/||; s|"$||' | grep -vxF "$newest" | sort -rV | head -n 3 | tr '\n' ' ')"; \
     fi; \
-    case "$VERSION" in v[0-9]*) ;; *) echo "could not find the rebecca-node version (got '$VERSION')"; exit 1 ;; esac; \
-    NODE_ASSET="rebecca-node-${VERSION}-linux-${ARCH}"; \
-    cd /tmp/rebecca; \
-    curl -fsSL -o "$NODE_ASSET" "$REPO/releases/download/${VERSION}/${NODE_ASSET}"; \
-    curl -fsSL -o node.sha256 "$REPO/releases/download/${VERSION}/${NODE_ASSET}.sha256"; \
+    found=; \
+    for VERSION in $candidates; do \
+      case "$VERSION" in v[0-9]*) ;; *) continue ;; esac; \
+      NODE_ASSET="rebecca-node-${VERSION}-linux-${ARCH}"; \
+      if curl -fsSL -o "$NODE_ASSET" "$REPO/releases/download/${VERSION}/${NODE_ASSET}" \
+         && curl -fsSL -o node.sha256 "$REPO/releases/download/${VERSION}/${NODE_ASSET}.sha256"; then found=1; break; fi; \
+      echo "rebecca-node ${VERSION}: files not available, trying an older release"; \
+    done; \
+    [ -n "$found" ] || { echo "no rebecca-node release could be downloaded (tried: $candidates)"; exit 1; }; \
     echo "$(awk '{print $1; exit}' node.sha256)  ${NODE_ASSET}" | sha256sum -c -; \
     curl -fsSL -o "$XRAY_ASSET" "https://github.com/XTLS/Xray-core/releases/download/${REBECCA_XRAY_VERSION}/${XRAY_ASSET}"; \
     line=$(grep -E "[[:space:]]${XRAY_ASSET}\$" rebecca.sha256) || { echo "rebecca.sha256 has no checksum for ${XRAY_ASSET}"; exit 1; }; \
