@@ -53,6 +53,7 @@ BackPack یک تونل بین **سرور ایران** و **سرور خارج** �
 | پنل Xray یا نود | **3x-ui** (پیش‌فرض؛ پنل ساخت inbound روی پورت `2053`) یا **نود ربکا** (بدون پنل)؛ با [`XRAY_PANEL`](#پنل-ثنایی-یا-نود-ربکا) انتخاب می‌شود |
 | پنل وب BackPack | وضعیت و لاگ تونل، پورت `7777`، فقط زیر یک مسیر محرمانه |
 | watchdog BackPack | تونلی که قطع شود را دوباره بالا می‌آورد |
+| سرور GooseRelayVPN | اختیاری و به‌طور پیش‌فرض خاموش: [`GOOSE=yes`](#goose)، پورت `9443` |
 
 با روشن کردن [SlipGate](#slipgate) (فقط Fly.io)، تونل‌های آن هم کنار این‌ها اجرا می‌شوند. آن‌ها از BackPack و سرور ایران رد نمی‌شوند:
 
@@ -215,12 +216,13 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 ## متغیرها
 
-در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
+در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER`، `GOOSE` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
 
 | متغیر | الزامی؟ | پیش‌فرض | توضیح |
 |---|---|---|---|
-| `TUNNEL_LINK` | برای ساخت تونل | خالی | Setup Link کامل `backpack://…` (کل خط `sudo backpack link apply 'backpack://…'` هم که کنارش چاپ می‌شود قبول است). خالی باشد، تونل ساخته نمی‌شود. **توکن تونل داخل آن است؛ محرمانه نگهش دار.** |
+| `TUNNEL_LINK` | برای ساخت تونل | خالی | Setup Link کامل `backpack://…` (کل خط `sudo backpack link apply 'backpack://…'` هم که کنارش چاپ می‌شود قبول است). برای دیپلوی اختیاری است: خالی باشد، بقیه اجرا می‌شوند و تونلی ساخته نمی‌شود. **توکن تونل داخل آن است؛ محرمانه نگهش دار.** |
 | `TEST_LINK` | نه | خالی | لینک تست اتصال `backpack://t.…` (یا کل خط `sudo backpack link apply 'backpack://t.…'`). «تست اتصال» (Connection Test) خود BackPack را موقع بالا آمدن کانتینر اجرا می‌کند و نتیجه را در لاگ چاپ می‌کند. [آزمایش اتصال](#آزمایش-اتصال). بعد از تمام شدن تست پاکش کن |
+| `GOOSE` | نه | خاموش | `yes` سرور [GooseRelayVPN](#goose) را روی پورت `9443` اجرا می‌کند و `no` آن را برمی‌دارد. روی Fly.io خالی باشد، وضعیت قبلی می‌ماند |
 | `XRAY_PANEL` | نه | `sanaei` | کنار تونل چه اجرا شود: `sanaei` (پنل 3x-ui؛ `3x-ui` هم قبول است) یا `rebecca` (فقط نود ربکا؛ `rebecca-node` هم قبول است). هر مقدار دیگری کانتینر را با پیام خطا در لاگ متوقف می‌کند |
 | `REBECCA_NODE_BUNDLE` | در حالت نود | خالی | **بستهٔ نصب نود** (Node install bundle) که پنل ربکا برای این نود می‌دهد، کامل: گواهی و کلید خصوصی. [راه‌اندازی نود ربکا](#راهاندازی-نود-ربکا). **محرمانه است.** |
 | `REBECCA_NODE_PORT` | نه | `62050` | فقط حالت نود. پورتی که نود رویش گوش می‌دهد: همان که پنل بهش وصل می‌شود، TCP Proxy ریل‌وی باید به آن اشاره کند و تونل به آن فوروارد می‌کند. عددی از `1` تا `65535`؛ نه `62051` (API خود Xray که نود از آن استفاده می‌کند) و نه برابر `PANEL_PORT` |
@@ -443,7 +445,7 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - **انتظار نمی‌رود** محدودیت سرعت و آی‌پی کاربران یا پروتکل‌های غیر Xray (OpenVPN، WireGuard و …) داخل کانتینر کار کنند؛ به فایروال و امکانات کرنل نیاز دارند. این‌ها تست نشده‌اند.
 - دکمهٔ **Restart service** نود در پنل کار می‌کند: نود دستور `rebecca-node` همین کانتینر را اجرا می‌کند و آن برنامهٔ نود را ری‌استارت می‌کند (چند ثانیه؛ پنل خودش دوباره وصل می‌شود). روی پنلی که کار دیگری در آن انجام نمی‌شود، بار دوم ممکن است نادیده گرفته شود: پنل شمارهٔ بار قبل را به آن می‌دهد و نود که شماره‌های دیده‌شده را به خاطر دارد، بدون ری‌استارت از حافظه جواب می‌دهد. اول یک تغییر دیگر در پنل بده، یا در شل کانتینر `rebecca-node restart` را بزن. **Update service** کاری نمی‌کند: نود بخشی از ایمیج است و لاگ همین را می‌گوید؛ برای ورژن دیگر دوباره دیپلوی کن (پایین). دکمهٔ **Reboot host** را نزن؛ برای سرور معمولی است.
 - همین دستور در شل کانتینر هم کار می‌کند: `rebecca-node status`، `restart`، `down`، `up`، `version`.
-- rebecca-node هنگام build همیشه **آخرین نسخه** است (با `.sha256` منتشرشده‌اش چک می‌شود) و Xray روی `v26.11.9` ثابت است. برای ثابت کردن نود، `REBECCA_NODE_VERSION` را در `Dockerfile` عوض کن؛ برای Xray، `Dockerfile` و `rebecca.sha256` را. نسخهٔ تازهٔ نود فقط با دیپلوی دوباره می‌آید.
+- rebecca-node هنگام build همیشه **آخرین نسخه** است (با `.sha256` منتشرشده‌اش چک می‌شود؛ اگر آخرین نسخه هنوز فایل نداشته باشد، نسخهٔ قبلی گرفته می‌شود) و Xray روی `v26.11.9` ثابت است. برای ثابت کردن نود، `REBECCA_NODE_VERSION` را در `Dockerfile` عوض کن؛ برای Xray، `Dockerfile` و `rebecca.sha256` را. نسخهٔ تازهٔ نود فقط با دیپلوی دوباره می‌آید.
 - اگر قبلاً هستهٔ Xray را **از داخل پنل** آپدیت کرده‌ای، آن نسخه در Volume است و به‌جای نسخهٔ ایمیج اجرا می‌شود (لاگ همین را می‌گوید).
 
 ---
@@ -582,7 +584,7 @@ fly tokens create org -o personal -x 8760h
 | Secret | مقدار |
 |---|---|
 | `FLY_API_TOKEN` | توکن قدم ۲ |
-| `TUNNEL_LINK` | Setup Link تونل BackPack |
+| `TUNNEL_LINK` | اختیاری: Setup Link تونل BackPack (بدون آن تونلی ساخته نمی‌شود) |
 | `TEST_LINK` | اختیاری: لینک تست اتصال، [آزمایش اتصال](#آزمایش-اتصال) |
 | `PANEL_PASSWORD` | یک رمز قوی |
 | `REBECCA_NODE_BUNDLE` | فقط نود ربکا: [بستهٔ نصب نود](#راهاندازی-نود-ربکا)، کامل |
@@ -615,6 +617,7 @@ fly tokens create org -o personal -x 8760h
 | `slipgate_domain` | دامنهٔ SlipGate | مقدار قبلی |
 | `slipgate_password` | رمز SlipGate | Secret یا خودکار |
 | `slipgate_options` | `user=` `disable=` `naive_domain=` | خالی |
+| `goose` | [GooseRelayVPN](#goose): `yes`، `no` یا `default` | وضعیت قبلی app |
 
 - مقدارهای محرمانه در لاگ پنهان می‌شوند، ولی Secrets امن‌تر است. لاگ Actions در Fork عمومی را همه می‌بینند.
 - `panel_port` و `rebecca_node_public` را در هر دیپلوی بده (یا Variable بگذار).
@@ -864,6 +867,9 @@ fly ips release <IPv4-اختصاصی> -a <app>
 | `slipgate/links.sh` | دستور `slipgate-links` |
 | `slipgate/panel-slipgate.conf` | برنامهٔ supervisord؛ فقط وقتی `SLIPGATE_DOMAIN` تنظیم است |
 | `slipgate/README.md` | راهنمای کامل SlipGate |
+| `goose/start.sh` | کلید GooseRelayVPN را یک بار می‌سازد، تنظیماتش را می‌نویسد و سرور را اجرا می‌کند |
+| `goose/info.sh` | دستور `goose-info`: کلید، آدرس و تنظیمات کلاینت |
+| `goose/panel-goose.conf` | برنامهٔ supervisord؛ فقط وقتی `GOOSE` روشن است |
 
 </details>
 

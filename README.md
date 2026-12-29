@@ -52,6 +52,7 @@ Four things run inside the container:
 | Xray panel or node | **3x-ui** (default; the panel for creating inbounds, port `2053`) or a **Rebecca node** (no panel), chosen with [`XRAY_PANEL`](#sanaei-panel-or-rebecca-node) |
 | BackPack web panel | Tunnel status and logs, port `7777`, served only under a secret path |
 | BackPack watchdog | Brings a tunnel back up if it drops |
+| GooseRelayVPN server | Optional, off by default: [`GOOSE=yes`](#goose), port `9443` |
 
 With [SlipGate](#slipgate) on (Fly.io only), its tunnels run next to these. They do not go through BackPack or the Iran server:
 
@@ -198,12 +199,13 @@ On Fly.io, after **Sync fork** run the *Deploy to Fly.io* workflow again (or set
 
 ## Variables
 
-Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
+Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER`, `GOOSE` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
 
 | Variable | Required? | Default | Description |
 |---|---|---|---|
-| `TUNNEL_LINK` | To build the tunnel | empty | The full Setup Link `backpack://…` (the whole `sudo backpack link apply 'backpack://…'` line printed with it works too). If empty, no tunnel is created. **It contains the tunnel's token; keep it secret.** |
+| `TUNNEL_LINK` | To build the tunnel | empty | The full Setup Link `backpack://…` (the whole `sudo backpack link apply 'backpack://…'` line printed with it works too). Optional for a deploy: without it everything else still runs, and no tunnel is created. **It contains the tunnel's token; keep it secret.** |
 | `TEST_LINK` | No | empty | A Connection Test link `backpack://t.…` (or the whole `sudo backpack link apply 'backpack://t.…'` line). Runs BackPack's Connection Test when the container starts and prints the verdict in the log. See [Testing the connection](#testing-the-connection). Remove it when you are done |
+| `GOOSE` | No | off | `yes` runs the [GooseRelayVPN](#goose) server on port `9443`; `no` removes it. On Fly.io, empty keeps what the app has |
 | `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
 | `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or the panel's port in `fly.toml`) must match |
 | `BACKPACK_WEBUI` | No | `true` | `false` does not start the BackPack web panel (about 25 MB of RAM; nothing listens on `PANEL_PORT`, so point the domain at `2053`). See [Costs](#costs) |
@@ -389,7 +391,7 @@ The panel does not let you change its listener's address, port or trust while a 
 - Per-user speed and IP limits, and non-Xray protocols (OpenVPN, WireGuard, …), are **not expected to work** inside the container: they need firewall rights and kernel features. These have not been tested.
 - The node's **Restart service** button in the panel works: the node runs the `rebecca-node` command of this container, which restarts the node program (a few seconds; the panel reconnects by itself). On a panel with nothing else going on, a second press can be ignored: the panel gives it the number of the one before and the node, which remembers the numbers it has seen, answers from memory without restarting. Make any other change in the panel first, or run `rebecca-node restart` in the container's shell. **Update service** changes nothing: the node is part of the image, and the log says so. To use another version, deploy again (see below). Do **not** use **Reboot host**; it expects a normal server.
 - The same command works in the container's shell: `rebecca-node status`, `restart`, `down`, `up`, `version`.
-- rebecca-node is always the **latest release** at build time (checked against its published `.sha256`); Xray is pinned to `v26.11.9`. To pin the node, set `REBECCA_NODE_VERSION` in the `Dockerfile`; to change Xray, edit the `Dockerfile` and `rebecca.sha256`. A new node arrives only with a new deploy.
+- rebecca-node is always the **latest release** at build time (checked against its published `.sha256`; while the newest release has no files yet, the previous one is used); Xray is pinned to `v26.11.9`. To pin the node, set `REBECCA_NODE_VERSION` in the `Dockerfile`; to change Xray, edit the `Dockerfile` and `rebecca.sha256`. A new node arrives only with a new deploy.
 - If you once updated the Xray core **from the panel**, that copy is in the volume and is used instead of the image's (the log says so).
 
 ---
@@ -518,7 +520,7 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
    | Secret | Value |
    |---|---|
    | `FLY_API_TOKEN` | the token from step 2 |
-   | `TUNNEL_LINK` | your BackPack Setup Link |
+   | `TUNNEL_LINK` | optional: your BackPack Setup Link (without it, no tunnel) |
    | `TEST_LINK` | optional: a Connection Test link, see [Testing the connection](#testing-the-connection) |
    | `PANEL_PASSWORD` | a strong password |
    | `REBECCA_NODE_BUNDLE` | Rebecca node only: the whole [node install bundle](#setting-up-the-rebecca-node) |
@@ -551,6 +553,7 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 | `slipgate_domain` | SlipGate domain | the earlier value |
 | `slipgate_password` | SlipGate password | secret, else generated |
 | `slipgate_options` | `user=` `disable=` `naive_domain=` | empty |
+| `goose` | [GooseRelayVPN](#goose): `yes`, `no` or `default` | what the app has |
 
 - Secret values are masked in the log, but repository Secrets are safer. The Actions logs of a public fork are public.
 - Give `panel_port` and `rebecca_node_public` on every deploy (or set them as variables).
@@ -787,6 +790,9 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 | `slipgate/links.sh` | The `slipgate-links` command |
 | `slipgate/panel-slipgate.conf` | The supervisord program; only when `SLIPGATE_DOMAIN` is set |
 | `slipgate/README.md` | The full SlipGate guide |
+| `goose/start.sh` | Makes the GooseRelayVPN key once, writes its configuration and runs the server |
+| `goose/info.sh` | The `goose-info` command: the key, the address and the client settings |
+| `goose/panel-goose.conf` | The supervisord program; only when `GOOSE` is on |
 
 </details>
 
