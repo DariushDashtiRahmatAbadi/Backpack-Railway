@@ -26,5 +26,5 @@ elif [ -n "${RAILWAY_ENVIRONMENT:-}" ]; then
 else
     echo "[goose] RELAY_URLS : http://YOUR.SERVER:9443/tunnel"
 fi
-echo "[goose] Code.gs with the address filled in: run  goose-info code"
+echo "[goose] Code.gs: https://github.com/kianmhz/GooseRelayVPN/blob/v1.7.1/apps_script/Code.gs  (put the address above in RELAY_URLS)"
 echo "[goose] client_config.json: {\"socks_host\":\"127.0.0.1\",\"socks_port\":1080,\"google_host\":\"216.239.38.120\",\"sni\":\"www.google.com\",\"script_keys\":[\"YOUR_DEPLOYMENT_ID\"],\"tunnel_key\":\"$KEY\"}"

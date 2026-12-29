@@ -106,7 +106,7 @@ present=$("$RW" variable list --service "$SERVICE_ID" --json | json 'print("\n".
 has() { grep -qx "$1" <<<"$present"; }
 
 if [ -z "${TUNNEL_LINK:-}${TEST_LINK:-}" ] && ! has TUNNEL_LINK && ! has TEST_LINK && [ "$PUBLIC" = no ]; then
-    die "TUNNEL_LINK is empty. Put your BackPack Setup Link (backpack://...) in it (or a Connection Test link in TEST_LINK)."
+    say "NOTE: no TUNNEL_LINK: the service runs without a BackPack tunnel until you set one."
 fi
 
 # --- 3. the volume that keeps the panel's data ---------------------------------------------------

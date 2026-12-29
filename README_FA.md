@@ -619,7 +619,7 @@ fly tokens create org -o personal -x 8760h
 - مقدارهای محرمانه در لاگ پنهان می‌شوند، ولی Secrets امن‌تر است. لاگ Actions در Fork عمومی را همه می‌بینند.
 - `panel_port` و `rebecca_node_public` را در هر دیپلوی بده (یا Variable بگذار).
 - مقدارهایی که روی app رفته‌اند می‌مانند. خالی گذاشتن کادر آن‌ها را پاک نمی‌کند؛ برای پاک کردن: `fly secrets unset <NAME> -a <app>`.
-- Secret `TUNNEL_LINK` (یا `TEST_LINK`) در هر دیپلوی لازم است، حتی اگر فقط SlipGate را عوض می‌کنی.
+- `TUNNEL_LINK` اختیاری است: بدون آن اپ تازه بدون تونل BackPack اجرا می‌شود و اپ موجود لینک قبلی را نگه می‌دارد.
 
 **Variables** اختیاری (تب *Variables* همان صفحه): `FLY_APP_NAME` (نام app؛ باید در Fly یکتا باشد)، `FLY_REGION` (پیش‌فرض `fra`؛ اگر app از قبل وجود داشته باشد، region ماشین همان استفاده می‌شود و مقدار متفاوت اسکریپت را با توضیح متوقف می‌کند، چون Volume فقط در region همان ماشین کار می‌کند)، `FLY_ORG` (پیش‌فرض `personal`)، `FLY_VM_MEMORY` (پیش‌فرض `512`؛ `256` فقط برای نود ربکا است، [هزینه‌ها](#هزینهها))، `XRAY_PANEL` (`sanaei` یا `rebecca`)، و `FLY_AUTODEPLOY` = `true` برای دیپلوی دوباره با هر push. بعد از **Sync fork** هم workflow را دوباره اجرا کن (یا از `FLY_AUTODEPLOY` استفاده کن).
 
@@ -698,10 +698,10 @@ fly machine list                                     # باید دقیقاً ی�
 **روشن کردن:** متغیر `GOOSE=yes` (در GitHub Actions کادر `goose` = `yes`). کلید خودکار ساخته می‌شود و روی Volume می‌ماند.
 
 1. در لاگ، خط‌های `[goose]` را ببین: کلید، آدرس سرور و `client_config.json`.
-2. در کنسول سرور `goose-info code` را بزن و خروجی را در [script.google.com](https://script.google.com) بگذار. بعد **Deploy ← New deployment ← Web app** با Execute as: Me و دسترسی Anyone.
+2. [Code.gs](https://github.com/kianmhz/GooseRelayVPN/blob/v1.7.1/apps_script/Code.gs) را کپی کن، آدرس خط `[goose]` لاگ را در `RELAY_URLS` بگذار و در [script.google.com](https://script.google.com) پیست کن. بعد **Deploy ← New deployment ← Web app** با Execute as: Me و دسترسی Anyone.
 3. Deployment ID را در `script_keys` فایل کلاینت بگذار و [کلاینت](https://github.com/kianmhz/GooseRelayVPN/releases) را اجرا کن. پراکسی: `127.0.0.1:1080`.
 
-- **Fly.io:** آدرس `https://<app>.fly.dev:9443/tunnel` است. کنسول: `fly ssh console -a <app> -C 'goose-info code'`.
+- **Fly.io:** آدرس `https://<app>.fly.dev:9443/tunnel` است.
 - **Railway:** به TCP Proxy روی پورت `9443` نیاز دارد (workflow می‌سازد). بعد از ساختن دستی، دوباره دیپلوی کن. اگر TCP Proxy را نود ربکا گرفته، شاید نتوانی دومی بسازی.
 - محدودیت: حدود ۲۰ هزار درخواست در روز برای هر حساب گوگل، فقط TCP. از حساب اصلی گوگلت استفاده نکن.
 - هر کسی که کلید را داشته باشد به سرویس‌های داخلی همین سرور هم دسترسی دارد؛ کلید را به کسی نده و رمز پیش‌فرض پنل ثنایی را عوض کن.

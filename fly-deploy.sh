@@ -9,7 +9,8 @@
 # Needs flyctl (https://fly.io/docs/flyctl/install/) and a login (`fly auth login`) or FLY_API_TOKEN.
 #
 # Settings, all through environment variables:
-#   TUNNEL_LINK       (required, unless TEST_LINK is set) the BackPack Setup Link, backpack://...
+#   TUNNEL_LINK       optional: the BackPack Setup Link, backpack://... (empty: no tunnel, or the
+#                     one set earlier)
 #   TEST_LINK         optional: a BackPack Connection Test link (backpack://t....); the container
 #                     runs the test at start and prints the verdict in the logs (fly logs).
 #                     Remove it afterwards:  fly secrets unset TEST_LINK -a <app>
@@ -57,7 +58,7 @@ FLY=$(command -v flyctl || command -v fly || true)
 [ -n "$FLY" ] || die "flyctl is not installed: https://fly.io/docs/flyctl/install/"
 [ -f fly.toml ] || die "fly.toml is missing next to this script"
 if [ -z "${TUNNEL_LINK:-}" ] && [ -z "${TEST_LINK:-}" ]; then
-    die "TUNNEL_LINK is empty. Put your BackPack Setup Link (backpack://...) in it (or a Connection Test link in TEST_LINK to only test)."
+    say "NOTE: no TUNNEL_LINK. A value set by an earlier deploy stays; a new app runs without a BackPack tunnel."
 fi
 # A wrong value would keep the container from starting, so stop here instead.
 panel=$(printf '%s' "${XRAY_PANEL:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')
@@ -205,8 +206,10 @@ for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD \
             SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN GOOSE; do
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); set_names+=("$name"); fi
 done
-say "Setting secrets: $(IFS=,; printf '%s' "${set_names[*]}")"
-"$FLY" secrets set --stage --app "$APP" "${secrets[@]}" >/dev/null
+if [ "${#secrets[@]}" -gt 0 ]; then
+    say "Setting secrets: $(IFS=,; printf '%s' "${set_names[*]}")"
+    "$FLY" secrets set --stage --app "$APP" "${secrets[@]}" >/dev/null
+fi
 # (SLIPGATE_PASSWORD is optional: without it one is generated once and kept on the volume.)
 if [ -z "${PANEL_PASSWORD:-}" ]; then
     say "NOTE: PANEL_PASSWORD is not set. The BackPack panel then gets a random password at every start,"
@@ -362,7 +365,7 @@ for i in json.load(sys.stdin) or []:
 fi
 if [ "$GR" = yes ]; then
     say "  GooseRelayVPN  : https://$APP.fly.dev:9443/tunnel   (key: the '[goose]' lines of fly logs -a $APP)"
-    say "                   Code.gs: fly ssh console -a $APP -C 'goose-info code'"
+    say "                   Code.gs: https://github.com/kianmhz/GooseRelayVPN/blob/v1.7.1/apps_script/Code.gs (put the address above in RELAY_URLS)"
 fi
 say "  Panel path     : in the logs, the line '[panel] web panel on port ... under /<path>/'"
 say "  Logs           : fly logs -a $APP"

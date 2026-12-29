@@ -555,7 +555,7 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 - Secret values are masked in the log, but repository Secrets are safer. The Actions logs of a public fork are public.
 - Give `panel_port` and `rebecca_node_public` on every deploy (or set them as variables).
 - Values sent to the app stay there. An empty box does not remove them; use `fly secrets unset <NAME> -a <app>`.
-- The secret `TUNNEL_LINK` (or `TEST_LINK`) is needed on every deploy, even if you only change SlipGate.
+- `TUNNEL_LINK` is optional: without it a new app runs with no BackPack tunnel, and an existing app keeps the link it has.
 
 Optional **variables** (the *Variables* tab of the same page): `FLY_APP_NAME` (the app name; it must be unique on Fly.io), `FLY_REGION` (default `fra`; if the app already exists, the region of its machine is used, and a different value stops the script with an explanation, because a volume only works in its machine's region), `FLY_ORG` (default `personal`), `FLY_VM_MEMORY` (`512` by default; `256` is meant for a Rebecca node only, see [Costs](#costs)), `XRAY_PANEL` (`sanaei` or `rebecca`), and `FLY_AUTODEPLOY` = `true` to redeploy on every push. After **Sync fork**, run the workflow again (or use `FLY_AUTODEPLOY`).
 
@@ -610,10 +610,10 @@ fly machine list                                     # must show exactly ONE mac
 **Turn it on:** set the variable `GOOSE=yes` (in GitHub Actions, the `goose` box = `yes`). The key is generated and kept on the volume.
 
 1. Read the `[goose]` lines in the logs: the key, the server address and `client_config.json`.
-2. In the server's console run `goose-info code`, paste the output into [script.google.com](https://script.google.com), then **Deploy → New deployment → Web app**, Execute as: Me, access: Anyone.
+2. Copy [Code.gs](https://github.com/kianmhz/GooseRelayVPN/blob/v1.7.1/apps_script/Code.gs), put the address from the `[goose]` log line in `RELAY_URLS`, paste it into [script.google.com](https://script.google.com), then **Deploy → New deployment → Web app**, Execute as: Me, access: Anyone.
 3. Put the Deployment ID in the client's `script_keys` and run the [client](https://github.com/kianmhz/GooseRelayVPN/releases). Proxy: `127.0.0.1:1080`.
 
-- **Fly.io:** the address is `https://<app>.fly.dev:9443/tunnel`. Console: `fly ssh console -a <app> -C 'goose-info code'`.
+- **Fly.io:** the address is `https://<app>.fly.dev:9443/tunnel`.
 - **Railway:** needs a TCP Proxy on port `9443` (the workflow creates it). If you add it by hand, redeploy. If the Rebecca node already uses the TCP Proxy, you may not get a second one.
 - Limits: about 20,000 requests a day per Google account, TCP only. Do not use your main Google account.
 - Whoever has the key can also reach this server's local services: keep it private and change the Sanaei panel's default password.
