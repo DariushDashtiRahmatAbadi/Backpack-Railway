@@ -34,6 +34,7 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 - [SlipGate](#slipgate)
 - [GooseRelayVPN](#goose)
 - [C-Tunnel](#ctunnel)
+- [EZTunnel](#eztunnel)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 - [Technical details](#technical-details)
@@ -200,7 +201,7 @@ On Fly.io, after **Sync fork** run the *Deploy to Fly.io* workflow again (or set
 
 ## Variables
 
-Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER`, `GOOSE` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `deploy/fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
+Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `EZTUNNEL_CODE`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER`, `GOOSE` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `deploy/fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
 
 | Variable | Required? | Default | Description |
 |---|---|---|---|
@@ -208,6 +209,7 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `P
 | `TEST_LINK` | No | empty | A Connection Test link `backpack://t.…` (or the whole `sudo backpack link apply 'backpack://t.…'` line). Runs BackPack's Connection Test when the container starts and prints the verdict in the log. See [Testing the connection](#testing-the-connection). Remove it when you are done |
 | `CTUNNEL_LINK` | No | empty | A `ctunnel://…` link of a Reverse layer-4 method: runs [C-Tunnel](#ctunnel) next to BackPack; `off` turns it off |
 | `CTUNNEL_TEST_LINK` | No | empty | A `ctunnel-test://…` link: runs [C-Tunnel's connection test](#ctunnel) |
+| `EZTUNNEL_CODE` | No | empty | The `ezt1-…` pairing code of a Reverse tunnel: runs [EZTunnel](#eztunnel) next to BackPack; `off` turns it off |
 | `GOOSE` | No | off | `yes` runs the [GooseRelayVPN](#goose) server on port `9443`; `no` removes it. On Fly.io, empty keeps what the app has |
 | `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
 | `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or the panel's port in `fly.toml`) must match |
@@ -545,6 +547,7 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 | `backpack_monitor` | Watchdog | on |
 | `tunnel_link` | Setup Link | secret |
 | `ctunnel_link`, `ctunnel_test_link` | [C-Tunnel](#ctunnel) links | secrets |
+| `eztunnel_code` | [EZTunnel](#eztunnel) pairing code | secret |
 | `test_link` | Connection Test link | secret |
 | `panel_password` | BackPack panel password | secret |
 | `panel_port` | BackPack panel port | `7777` |
@@ -647,6 +650,18 @@ fly machine list                                     # must show exactly ONE mac
 3. Put the `ctunnel://…` link it prints in `CTUNNEL_LINK` and deploy. The `[ctunnel]` lines of the log show the result.
 
 Other methods (Direct mode, or anything that needs a network interface) are refused: a container cannot run them. To measure first, put the link of `ctunnel conntest-server` in `CTUNNEL_TEST_LINK` and read the `[ctunnel-test]` lines; remove it afterwards. Both links carry secrets: keep them in variables or secrets.
+
+<a id="eztunnel"></a>
+
+## EZTunnel (optional)
+
+[EZTunnel](https://github.com/B3hnamR/EZTunnel) (AGPL-3.0) runs next to BackPack as another tunnel to your Iran server. Set `EZTUNNEL_CODE` (in GitHub Actions, the secret or the `eztunnel_code` box); `off` turns it off.
+
+1. Install EZTunnel **v0.18.0** (the version built here) on the Iran server and create a **Reverse** tunnel. Raw and TUN transports do not work (they need network privileges a container does not have).
+2. Forward ports to the ports of your inbounds here (targets on `127.0.0.1`), using different Iran ports than the other tunnels.
+3. Put the `ezt1-…` pairing code it shows in `EZTUNNEL_CODE` and deploy. The `[eztunnel]` lines of the log show the result.
+
+The container dials the Iran server, so it needs no public port here. The code holds the tunnel key: keep it in secrets and never share it.
 
 <a id="slipgate"></a>
 

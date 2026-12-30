@@ -35,6 +35,7 @@
 - [SlipGate](#slipgate)
 - [GooseRelayVPN](#goose)
 - [C-Tunnel](#ctunnel)
+- [EZTunnel](#eztunnel)
 - [امنیت](#امنیت)
 - [عیب‌یابی](#عیبیابی)
 - [جزئیات فنی](#جزئیات-فنی)
@@ -225,6 +226,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 | `TEST_LINK` | نه | خالی | لینک تست اتصال `backpack://t.…` (یا کل خط `sudo backpack link apply 'backpack://t.…'`). «تست اتصال» (Connection Test) خود BackPack را موقع بالا آمدن کانتینر اجرا می‌کند و نتیجه را در لاگ چاپ می‌کند. [آزمایش اتصال](#آزمایش-اتصال). بعد از تمام شدن تست پاکش کن |
 | `CTUNNEL_LINK` | نه | خالی | لینک `ctunnel://…` با روش Reverse لایه ۴: [C-Tunnel](#ctunnel) را کنار BackPack اجرا می‌کند؛ `off` خاموشش می‌کند |
 | `CTUNNEL_TEST_LINK` | نه | خالی | لینک `ctunnel-test://…`: [تست اتصال C-Tunnel](#ctunnel) را اجرا می‌کند |
+| `EZTUNNEL_CODE` | نه | خالی | کد جفت‌سازی `ezt1-…` یک تونل Reverse: [EZTunnel](#eztunnel) را کنار BackPack اجرا می‌کند؛ `off` خاموشش می‌کند |
 | `GOOSE` | نه | خاموش | `yes` سرور [GooseRelayVPN](#goose) را روی پورت `9443` اجرا می‌کند و `no` آن را برمی‌دارد. روی Fly.io خالی باشد، وضعیت قبلی می‌ماند |
 | `XRAY_PANEL` | نه | `sanaei` | کنار تونل چه اجرا شود: `sanaei` (پنل 3x-ui؛ `3x-ui` هم قبول است) یا `rebecca` (فقط نود ربکا؛ `rebecca-node` هم قبول است). هر مقدار دیگری کانتینر را با پیام خطا در لاگ متوقف می‌کند |
 | `REBECCA_NODE_BUNDLE` | در حالت نود | خالی | **بستهٔ نصب نود** (Node install bundle) که پنل ربکا برای این نود می‌دهد، کامل: گواهی و کلید خصوصی. [راه‌اندازی نود ربکا](#راهاندازی-نود-ربکا). **محرمانه است.** |
@@ -609,6 +611,7 @@ fly tokens create org -o personal -x 8760h
 | `backpack_monitor` | watchdog | روشن |
 | `tunnel_link` | Setup Link | Secret |
 | `ctunnel_link`، `ctunnel_test_link` | لینک‌های [C-Tunnel](#ctunnel) | Secret |
+| `eztunnel_code` | کد [EZTunnel](#eztunnel) | Secret |
 | `test_link` | لینک تست اتصال | Secret |
 | `panel_password` | رمز پنل BackPack | Secret |
 | `panel_port` | پورت پنل BackPack | `7777` |
@@ -724,6 +727,18 @@ fly machine list                                     # باید دقیقاً ی�
 3. لینک `ctunnel://…` را در `CTUNNEL_LINK` بگذار و دیپلوی کن. نتیجه در خط‌های `[ctunnel]` لاگ است.
 
 روش‌های دیگر (حالت Direct یا هر چیزی که کارت شبکه بخواهد) رد می‌شوند، چون در کانتینر اجرا نمی‌شوند. برای سنجیدن روش‌ها، لینک `ctunnel conntest-server` را در `CTUNNEL_TEST_LINK` بگذار، خط‌های `[ctunnel-test]` را بخوان و بعد پاکش کن. هر دو لینک رمز دارند؛ فقط در Variables یا secretها نگهشان دار.
+
+<a id="eztunnel"></a>
+
+## EZTunnel (اختیاری)
+
+[EZTunnel](https://github.com/B3hnamR/EZTunnel) (با لایسنس AGPL-3.0) یک تونل دیگر به سرور ایران است که کنار BackPack اجرا می‌شود. متغیر `EZTUNNEL_CODE` را بگذار (در GitHub Actions: secret با همین نام یا کادر `eztunnel_code`). مقدار `off` آن را خاموش می‌کند.
+
+1. روی سرور ایران EZTunnel **نسخهٔ v0.18.0** (همان نسخه‌ای که اینجا ساخته می‌شود) را نصب کن و یک تونل **Reverse** بساز. حالت‌های raw و TUN کار نمی‌کنند، چون دسترسی شبکه‌ای می‌خواهند که کانتینر ندارد.
+2. پورت‌ها را به پورت اینباندهای همین‌جا (مقصد روی `127.0.0.1`) فوروارد کن و پورت‌هایی روی ایران بردار که تونل‌های دیگر استفاده نکرده‌اند.
+3. کد جفت‌سازی `ezt1-…` را در `EZTUNNEL_CODE` بگذار و دیپلوی کن. نتیجه در خط‌های `[eztunnel]` لاگ است.
+
+کانتینر خودش به سرور ایران وصل می‌شود و اینجا پورت عمومی لازم ندارد. کد شامل کلید تونل است؛ فقط در secretها نگهش دار و برای کسی نفرست.
 
 <a id="slipgate"></a>
 
