@@ -566,6 +566,17 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 
 Optional **variables** (the *Variables* tab of the same page): `FLY_APP_NAME` (the app name; it must be unique on Fly.io), `FLY_REGION` (default `fra`; if the app already exists, the region of its machine is used, and a different value stops the script with an explanation, because a volume only works in its machine's region), `FLY_ORG` (default `personal`), `FLY_VM_MEMORY` (`512` by default; `256` is meant for a Rebecca node only, see [Costs](#costs)), `XRAY_PANEL` (`sanaei` or `rebecca`), and `FLY_AUTODEPLOY` = `true` to redeploy on every push. After **Sync fork**, run the workflow again (or use `FLY_AUTODEPLOY`).
 
+#### CDN (Cloudflare) ports
+
+On Fly.io the ports Cloudflare proxies are **always open** (there is no variable), each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
+
+- `2053` is not open in 3x-ui mode (the panel itself is there). In Rebecca mode `fly-deploy.sh` and the workflow open it when `XRAY_PANEL=rebecca` is given.
+- 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
+- With SlipGate on, `80` and `443` belong to SlipGate and `8443` to the BackPack panel.
+- In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
+- Direct (no CDN) IPv4 access to these ports needs a paid dedicated IPv4.
+- Not possible on Railway.
+
 #### From your computer
 
 ```bash
@@ -638,17 +649,6 @@ fly machine list                                     # must show exactly ONE mac
 Other methods (Direct mode, or anything that needs a network interface) are refused: a container cannot run them. To measure first, put the link of `ctunnel conntest-server` in `CTUNNEL_TEST_LINK` and read the `[ctunnel-test]` lines; remove it afterwards. Both links carry secrets: keep them in variables or secrets.
 
 <a id="slipgate"></a>
-
-#### CDN (Cloudflare) ports
-
-On Fly.io the ports Cloudflare proxies are **always open** (there is no variable), each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
-
-- `2053` is not open in 3x-ui mode (the panel itself is there). In Rebecca mode `fly-deploy.sh` and the workflow open it when `XRAY_PANEL=rebecca` is given.
-- 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
-- With SlipGate on, `80` and `443` belong to SlipGate and `8443` to the BackPack panel.
-- In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
-- Direct (no CDN) IPv4 access to these ports needs a paid dedicated IPv4.
-- Not possible on Railway.
 
 ## SlipGate (ten tunnels, same app)
 
