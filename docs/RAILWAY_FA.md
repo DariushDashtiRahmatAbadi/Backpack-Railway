@@ -6,7 +6,7 @@
 
 ورک‌فلوی **Deploy to Railway** همهٔ کارها را خودش انجام می‌دهد: پروژه و سرویس را می‌سازد (یا همان قبلی را پیدا می‌کند)، Volume را روی `/etc/x-ui` می‌گذارد، متغیرها را ثبت می‌کند، دامنه می‌سازد و پروژه را build و دیپلوی می‌کند.
 
-> **SlipGate روی Railway اجرا نمی‌شود**، چون تونل‌های DNS آن به UDP عمومی نیاز دارند. برای آن از [Fly.io](README_FA.md#flyio) استفاده کن.
+> **SlipGate روی Railway اجرا نمی‌شود**، چون تونل‌های DNS آن به UDP عمومی نیاز دارند. برای آن از [Fly.io](../README_FA.md#flyio) استفاده کن.
 
 ## نصب
 
@@ -31,10 +31,10 @@
 | `TUNNEL_LINK` | بله (بار اول) | Setup Link تونل BackPack (`backpack://…`) |
 | `PANEL_PASSWORD` | توصیه می‌شود | رمز پنل BackPack، ۸ تا ۱۲۸ کاراکتر |
 | `TEST_LINK` | نه | لینک تست اتصال |
-| `REBECCA_NODE_BUNDLE` | فقط نود ربکا | [بستهٔ نصب نود](README_FA.md#راهاندازی-نود-ربکا) |
+| `REBECCA_NODE_BUNDLE` | فقط نود ربکا | [بستهٔ نصب نود](../README_FA.md#راهاندازی-نود-ربکا) |
 | `REBECCA_CONTROL_BOOTSTRAP` | نه | فقط نود به مستر |
 
-ساختن Setup Link روی سرور ایران: [راهنمای اصلی](README_FA.md#نصب-در-۵-قدم).
+ساختن Setup Link روی سرور ایران: [راهنمای اصلی](../README_FA.md#نصب-در-۵-قدم).
 
 ### ۴. اجرا
 
@@ -86,7 +86,7 @@
 
 در تب **Variables** همان صفحه: `RAILWAY_PROJECT`، `RAILWAY_SERVICE`، `RAILWAY_WORKSPACE`، `XRAY_PANEL`، `DOMAIN_PORT`، `PANEL_PORT`، `BACKPACK_WEBUI`، `BACKPACK_MONITOR`، `REBECCA_NODE_PORT`، `REBECCA_NODE_PUBLIC`، `REBECCA_NODE_TO_MASTER` و `RAILWAY_AUTODEPLOY` = `true` (دیپلوی با هر push).
 
-معنی هر متغیر: [جدول متغیرها](README_FA.md#متغیرها).
+معنی هر متغیر: [جدول متغیرها](../README_FA.md#متغیرها).
 
 ## اگر قبلاً دستی دیپلوی کرده‌ای
 
@@ -110,7 +110,7 @@
 npm i -g @railway/cli
 export RAILWAY_API_TOKEN=... RAILWAY_PROJECT=my-backpack
 export TUNNEL_LINK='backpack://...' PANEL_PASSWORD='choose-a-strong-password'
-bash railway-deploy.sh
+bash deploy/railway-deploy.sh
 ```
 
 <div dir="rtl">
@@ -129,6 +129,6 @@ bash railway-deploy.sh
 | `already has a TCP proxy for port …` | TCP Proxy را حذف کن یا `rebecca_node_port` را برابرش بگذار |
 | `The deployment failed` | لاگ build را بالاتر در همان اجرا ببین |
 
-خطاهای خود تونل و پنل: [عیب‌یابی اصلی](README_FA.md#عیبیابی). هزینه‌ها: [راهنمای اصلی](README_FA.md#هزینهها).
+خطاهای خود تونل و پنل: [عیب‌یابی اصلی](../README_FA.md#عیبیابی). هزینه‌ها: [راهنمای اصلی](../README_FA.md#هزینهها).
 
 </div>

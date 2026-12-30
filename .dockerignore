@@ -4,6 +4,7 @@
 *.md
 fly.toml
 fly.deploy.toml
-fly-deploy.sh
-railway-deploy.sh
+deploy/fly-deploy.sh
+deploy/railway-deploy.sh
 .github
+docs

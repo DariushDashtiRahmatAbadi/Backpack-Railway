@@ -4,7 +4,7 @@
 # Safe to run again: the second time it only redeploys.
 #
 # The GitHub Action in .github/workflows/fly-deploy.yml runs this script; you can also run it
-# yourself:  TUNNEL_LINK='backpack://...' FLY_APP_NAME=my-app bash fly-deploy.sh
+# yourself:  TUNNEL_LINK='backpack://...' FLY_APP_NAME=my-app bash deploy/fly-deploy.sh
 #
 # Needs flyctl (https://fly.io/docs/flyctl/install/) and a login (`fly auth login`) or FLY_API_TOKEN.
 #
@@ -55,11 +55,11 @@ set -euo pipefail
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 FLY=$(command -v flyctl || command -v fly || true)
 [ -n "$FLY" ] || die "flyctl is not installed: https://fly.io/docs/flyctl/install/"
-[ -f fly.toml ] || die "fly.toml is missing next to this script"
+[ -f fly.toml ] || die "fly.toml is missing in the repository root"
 if [ -z "${TUNNEL_LINK:-}" ] && [ -z "${TEST_LINK:-}" ]; then
     say "NOTE: no TUNNEL_LINK. A value set by an earlier deploy stays; a new app runs without a BackPack tunnel."
 fi

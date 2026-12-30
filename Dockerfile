@@ -131,7 +131,7 @@ RUN set -eux; \
 #     /usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/<tool>
 # which is the only place BackPack looks. A missing or broken helper fails the build.
 COPY --from=glibc /out/ /
-COPY helpers.sh /usr/local/bin/helpers.sh
+COPY backpack/helpers.sh /usr/local/bin/helpers.sh
 RUN set -eux; \
     chmod 0755 /usr/local/bin/helpers.sh; \
     /usr/local/bin/helpers.sh install; \
@@ -145,7 +145,7 @@ RUN set -eux; \
 # and put the new checksums in that file.
 ARG REBECCA_NODE_VERSION=latest
 ARG REBECCA_XRAY_VERSION=v26.11.9
-COPY rebecca.sha256 /tmp/rebecca/rebecca.sha256
+COPY rebecca/rebecca.sha256 /tmp/rebecca/rebecca.sha256
 # The release feed changes when a new node is published, so a build cache never keeps an old one.
 ADD https://github.com/rebeccapanel/rebecca-node/releases.atom /tmp/rebecca/releases.atom
 RUN set -eux; \
@@ -201,18 +201,18 @@ COPY goose/panel-goose.conf /usr/local/share/backpack-railway/
 COPY --from=ctunnel /out/ /usr/local/bin/
 COPY --chmod=0755 ctunnel/apply.sh /usr/local/bin/ctunnel-apply.sh
 COPY --chmod=0755 ctunnel/test.sh /usr/local/bin/ctunnel-test.sh
-COPY fake_systemctl.sh /usr/bin/systemctl
-COPY fake_journalctl.sh /usr/bin/journalctl
-COPY apply-link.sh /usr/local/bin/apply-link.sh
-COPY conn-test.sh /usr/local/bin/conn-test.sh
-COPY panel-config.sh /usr/local/bin/panel-config.sh
-COPY rebecca-node.py /usr/local/bin/rebecca-node.py
+COPY system/fake_systemctl.sh /usr/bin/systemctl
+COPY system/fake_journalctl.sh /usr/bin/journalctl
+COPY backpack/apply-link.sh /usr/local/bin/apply-link.sh
+COPY backpack/conn-test.sh /usr/local/bin/conn-test.sh
+COPY backpack/panel-config.sh /usr/local/bin/panel-config.sh
+COPY rebecca/rebecca-node.py /usr/local/bin/rebecca-node.py
 # The command the Rebecca panel's "Restart service" / "Update service" buttons make the node run
 # (the node looks for `rebecca-node` in PATH and /usr/local/bin). The node itself is in /opt/rebecca/node.
-COPY rebecca-node-cli.sh /usr/local/bin/rebecca-node
-COPY panel-sanaei.conf panel-rebecca.conf /usr/local/share/backpack-railway/
-COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-COPY entrypoint.sh /entrypoint.sh
+COPY rebecca/rebecca-node-cli.sh /usr/local/bin/rebecca-node
+COPY sanaei/panel-sanaei.conf rebecca/panel-rebecca.conf /usr/local/share/backpack-railway/
+COPY system/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+COPY system/entrypoint.sh /entrypoint.sh
 
 # fake_systemctl.sh calls a bare `supervisorctl`, which only finds its socket through a
 # config in one of its default locations - point /etc/supervisord.conf at ours.

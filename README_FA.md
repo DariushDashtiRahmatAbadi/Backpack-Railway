@@ -16,7 +16,7 @@
 | پلتفرم | وضعیت | از کجا شروع کنم |
 |---|---|---|
 | **Railway** | بدون تنظیم اضافه کار می‌کند | [نصب در ۵ قدم](#نصب-در-۵-قدم) |
-| **Fly.io** | با GitHub Action یا `fly-deploy.sh` همین مخزن کار می‌کند | [Fly.io](#flyio) |
+| **Fly.io** | با GitHub Action یا `deploy/fly-deploy.sh` همین مخزن کار می‌کند | [Fly.io](#flyio) |
 | **Blitz.cloud** | طبق قوانینش مجاز نیست | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (اختیاری) | فقط Fly.io | [SlipGate](#slipgate) |
 
@@ -77,7 +77,7 @@ BackPack یک تونل بین **سرور ایران** و **سرور خارج** �
 
 ## نصب در ۵ قدم
 
-> **راه خودکار:** ورک‌فلوی *Deploy to Railway* همهٔ قدم‌های ۳ تا ۵ را خودش انجام می‌دهد: [RAILWAY_FA.md](RAILWAY_FA.md). قدم‌های زیر راه دستی است.
+> **راه خودکار:** ورک‌فلوی *Deploy to Railway* همهٔ قدم‌های ۳ تا ۵ را خودش انجام می‌دهد: [docs/RAILWAY_FA.md](docs/RAILWAY_FA.md). قدم‌های زیر راه دستی است.
 
 > این مسیر Railway است. برای Fly.io به‌جای آن [Fly.io](#flyio) را دنبال کن.
 
@@ -217,7 +217,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 ## متغیرها
 
-در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER`، `GOOSE` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
+در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER`، `GOOSE` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `deploy/fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
 
 | متغیر | الزامی؟ | پیش‌فرض | توضیح |
 |---|---|---|---|
@@ -257,9 +257,9 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 «تست اتصال» BackPack برای ترنسپورت‌های مبتنی بر HTTPS به سه برنامهٔ کمکی نیاز دارد: NaiveProxy و sing-box برای **Naive / HTTP2** و Xray برای **XHTTP / TLS** و **REALITY / Vision**. بدون آن‌ها این ردیف‌ها *Skipped* می‌شوند. این ایمیج همه را موقع build نصب می‌کند، پس در هر بار بالا آمدن کانتینر آماده‌اند.
 
-- همان ریلیزهایی هستند که خود BackPack ثابت (pin) کرده؛ با SHA256 بررسی می‌شوند و در `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/` می‌روند، تنها جایی که BackPack نگاه می‌کند. `install.sh` خود BackPack اینجا اجرا نمی‌شود (روی Alpine نصب NaiveProxy را رد می‌کند)؛ `helpers.sh` همان کار را می‌کند. NaiveProxy و sing-box برای glibc ساخته شده‌اند، برای همین ایمیج یک glibc کوچک (حدود ۳٫۶ مگابایت) هم دارد.
+- همان ریلیزهایی هستند که خود BackPack ثابت (pin) کرده؛ با SHA256 بررسی می‌شوند و در `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/` می‌روند، تنها جایی که BackPack نگاه می‌کند. `install.sh` خود BackPack اینجا اجرا نمی‌شود (روی Alpine نصب NaiveProxy را رد می‌کند)؛ `backpack/helpers.sh` همان کار را می‌کند. NaiveProxy و sing-box برای glibc ساخته شده‌اند، برای همین ایمیج یک glibc کوچک (حدود ۳٫۶ مگابایت) هم دارد.
 - اگر دانلودی خطا بدهد، checksum نخواند، یا یکی از هسته‌ها نباشد یا اجرا نشود، **build خطا می‌دهد**؛ پس ایمیجی بدون هسته‌ها هرگز دیپلوی نمی‌شود.
-- **برای اطمینان از یک دیپلوی:** ته لاگ build و ابتدای لاگ دیپلوی خط‌های `[helpers] OK naive …` و `OK sing-box …` و `OK xray …` را نشان می‌دهند. اگر `[helpers] WARNING … probably pins another version` دیدی، یعنی BackPack تازه‌تر ورژن دیگری از هسته‌ها می‌خواهد: pinهای بالای `helpers.sh` را به‌روز کن.
+- **برای اطمینان از یک دیپلوی:** ته لاگ build و ابتدای لاگ دیپلوی خط‌های `[helpers] OK naive …` و `OK sing-box …` و `OK xray …` را نشان می‌دهند. اگر `[helpers] WARNING … probably pins another version` دیدی، یعنی BackPack تازه‌تر ورژن دیگری از هسته‌ها می‌خواهد: pinهای بالای `backpack/helpers.sh` را به‌روز کن.
 
 ---
 
@@ -347,7 +347,7 @@ PANEL_PASSWORD=choose-a-strong-password
 
 ```bash
 export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
-bash fly-deploy.sh        # همراه TUNNEL_LINK و PANEL_* ، مثل بخش Fly.io
+bash deploy/fly-deploy.sh        # همراه TUNNEL_LINK و PANEL_* ، مثل بخش Fly.io
 ```
 
 <div dir="rtl">
@@ -448,7 +448,7 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - **انتظار نمی‌رود** محدودیت سرعت و آی‌پی کاربران یا پروتکل‌های غیر Xray (OpenVPN، WireGuard و …) داخل کانتینر کار کنند؛ به فایروال و امکانات کرنل نیاز دارند. این‌ها تست نشده‌اند.
 - دکمهٔ **Restart service** نود در پنل کار می‌کند: نود دستور `rebecca-node` همین کانتینر را اجرا می‌کند و آن برنامهٔ نود را ری‌استارت می‌کند (چند ثانیه؛ پنل خودش دوباره وصل می‌شود). روی پنلی که کار دیگری در آن انجام نمی‌شود، بار دوم ممکن است نادیده گرفته شود: پنل شمارهٔ بار قبل را به آن می‌دهد و نود که شماره‌های دیده‌شده را به خاطر دارد، بدون ری‌استارت از حافظه جواب می‌دهد. اول یک تغییر دیگر در پنل بده، یا در شل کانتینر `rebecca-node restart` را بزن. **Update service** کاری نمی‌کند: نود بخشی از ایمیج است و لاگ همین را می‌گوید؛ برای ورژن دیگر دوباره دیپلوی کن (پایین). دکمهٔ **Reboot host** را نزن؛ برای سرور معمولی است.
 - همین دستور در شل کانتینر هم کار می‌کند: `rebecca-node status`، `restart`، `down`، `up`، `version`.
-- rebecca-node هنگام build همیشه **آخرین نسخه** است (با `.sha256` منتشرشده‌اش چک می‌شود؛ اگر آخرین نسخه هنوز فایل نداشته باشد، نسخهٔ قبلی گرفته می‌شود) و Xray روی `v26.11.9` ثابت است. برای ثابت کردن نود، `REBECCA_NODE_VERSION` را در `Dockerfile` عوض کن؛ برای Xray، `Dockerfile` و `rebecca.sha256` را. نسخهٔ تازهٔ نود فقط با دیپلوی دوباره می‌آید.
+- rebecca-node هنگام build همیشه **آخرین نسخه** است (با `.sha256` منتشرشده‌اش چک می‌شود؛ اگر آخرین نسخه هنوز فایل نداشته باشد، نسخهٔ قبلی گرفته می‌شود) و Xray روی `v26.11.9` ثابت است. برای ثابت کردن نود، `REBECCA_NODE_VERSION` را در `Dockerfile` عوض کن؛ برای Xray، `Dockerfile` و `rebecca/rebecca.sha256` را. نسخهٔ تازهٔ نود فقط با دیپلوی دوباره می‌آید.
 - اگر قبلاً هستهٔ Xray را **از داخل پنل** آپدیت کرده‌ای، آن نسخه در Volume است و به‌جای نسخهٔ ایمیج اجرا می‌شود (لاگ همین را می‌گوید).
 
 ---
@@ -526,9 +526,9 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 
 برای نگه داشتنشان: روی بوم پروژه در Railway راست‌کلیک کن ← **Volume** (یا `Ctrl+K` و جستجوی Volume)، آن را به سرویس وصل کن و **Mount Path** را `/etc/x-ui` بگذار. برای هر دو حالت همین مسیر است (نود ربکا فایل‌هایش را در `/etc/x-ui/rebecca-node` نگه می‌دارد). فقط همین مسیر پیشنهاد می‌شود؛ Volume روی `/etc/backpack` آزمایش نشده است.
 
-روی **Fly.io** هم همین‌طور است، و بدتر: فایل‌سیستم نه فقط با دیپلوی، بلکه با هر ری‌استارت یا توقف ماشین هم از نو ساخته می‌شود. `fly.toml` این مخزن یک Volume به نام `xui_data` را روی `/etc/x-ui` می‌گذارد و `fly-deploy.sh` آن را (در region همان ماشین) برایت می‌سازد. بدون این Volume این داده‌ها با هر ری‌استارت پاک می‌شوند (3x-ui به `admin` / `admin` برمی‌گردد). کانتینر نبودن Volume را در لاگ هشدار می‌دهد.
+روی **Fly.io** هم همین‌طور است، و بدتر: فایل‌سیستم نه فقط با دیپلوی، بلکه با هر ری‌استارت یا توقف ماشین هم از نو ساخته می‌شود. `fly.toml` این مخزن یک Volume به نام `xui_data` را روی `/etc/x-ui` می‌گذارد و `deploy/fly-deploy.sh` آن را (در region همان ماشین) برایت می‌سازد. بدون این Volume این داده‌ها با هر ری‌استارت پاک می‌شوند (3x-ui به `admin` / `admin` برمی‌گردد). کانتینر نبودن Volume را در لاگ هشدار می‌دهد.
 
-روی هر پلتفرم، `entrypoint.sh` با هر بار شروع پورت پنل 3x-ui را به `2053` برمی‌گرداند؛ بقیهٔ چیزهای داخل Volume (کاربران، inboundها، رمز ادمین) می‌مانند.
+روی هر پلتفرم، `system/entrypoint.sh` با هر بار شروع پورت پنل 3x-ui را به `2053` برمی‌گرداند؛ بقیهٔ چیزهای داخل Volume (کاربران، inboundها، رمز ادمین) می‌مانند.
 
 ---
 
@@ -564,7 +564,7 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 
 ### Fly.io
 
-Fly ماشینی را که ترافیک وبِ ورودی نداشته باشد متوقف می‌کند و در اولین دیپلوی به‌طور پیش‌فرض **دو ماشین** می‌سازد. هر دو برای این پروژه مضرند: تونل فقط خروجی می‌زند و Fly برنامه را بی‌ترافیک می‌بیند؛ و دو ماشین با یک `TUNNEL_LINK` تونل را از هم می‌گیرند، آن هم هر کدام با دیتابیس خالیِ پنلِ خودش. فایل `fly.toml` این مخزن هر دو را خاموش می‌کند (بدون توقف خودکار، یک ماشین، ۵۱۲ مگابایت، Volume روی `/etc/x-ui`) و `fly-deploy.sh` کل دیپلوی را برایت انجام می‌دهد.
+Fly ماشینی را که ترافیک وبِ ورودی نداشته باشد متوقف می‌کند و در اولین دیپلوی به‌طور پیش‌فرض **دو ماشین** می‌سازد. هر دو برای این پروژه مضرند: تونل فقط خروجی می‌زند و Fly برنامه را بی‌ترافیک می‌بیند؛ و دو ماشین با یک `TUNNEL_LINK` تونل را از هم می‌گیرند، آن هم هر کدام با دیتابیس خالیِ پنلِ خودش. فایل `fly.toml` این مخزن هر دو را خاموش می‌کند (بدون توقف خودکار، یک ماشین، ۵۱۲ مگابایت، Volume روی `/etc/x-ui`) و `deploy/fly-deploy.sh` کل دیپلوی را برایت انجام می‌دهد.
 
 #### خودکار: GitHub Actions (پیشنهادی)
 
@@ -639,7 +639,7 @@ fly tokens create org -o personal -x 8760h
 | بدون TLS | `80` `8080` `8880` `2052` `2082` `2086` `2095` |
 | با TLS | `443` `2053` `2083` `2087` `2096` `8443` |
 
-- `2053` در حالت 3x-ui باز نیست، چون خود پنل روی آن است. در حالت ربکا `fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
+- `2053` در حالت 3x-ui باز نیست، چون خود پنل روی آن است. در حالت ربکا `deploy/fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
 - در 3x-ui سرویس subscription به‌طور پیش‌فرض روی `2096` است؛ برای inbound روی `2096` اول پورتش را عوض کن.
 - با SlipGate، `80` و `443` مال SlipGate است و `8443` مال پنل BackPack.
 - **کلادفلر:** یک رکورد `AAAA` با IPv6 برنامه (`fly ips list -a <app>`) بساز و Proxy را روشن کن. برای پورت‌های TLS حالت SSL/TLS را `Full` بگذار و روی inbound گواهی TLS بده.
@@ -655,7 +655,7 @@ export TUNNEL_LINK='backpack://...' PANEL_PASSWORD='choose-a-strong-password'
 export FLY_APP_NAME=my-unique-app-name      # حروف کوچک انگلیسی، عدد، خط تیره
 # برای نود ربکا:  export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
 fly auth login
-bash fly-deploy.sh
+bash deploy/fly-deploy.sh
 ```
 
 <div dir="rtl">
@@ -666,7 +666,7 @@ bash fly-deploy.sh
 
 - آدرس عمومی `https://<app>.fly.dev:7777/<path>/` پنل BackPack را نشان می‌دهد.
 - پنل 3x-ui عمومی نیست. `fly proxy 2053:2053 -a <app>` را بزن و `http://localhost:2053/` را باز کن؛ رمز اول‌بارِ `admin` / `admin` را همان لحظه عوض کن.
-- صفحهٔ **Launch from GitHub** خود Fly یک `fly.toml` جداگانه را در شاخهٔ تازه (`flyio-new-files`) می‌نویسد که ممکن است region و پورت‌ها را عوض کند. آن شاخه را مرج نکن؛ از workflow یا `fly-deploy.sh` استفاده کن.
+- صفحهٔ **Launch from GitHub** خود Fly یک `fly.toml` جداگانه را در شاخهٔ تازه (`flyio-new-files`) می‌نویسد که ممکن است region و پورت‌ها را عوض کند. آن شاخه را مرج نکن؛ از workflow یا `deploy/fly-deploy.sh` استفاده کن.
 - اسکریپت تعداد ماشین‌ها را خودش چک می‌کند. اگر در `fly machine list` دو ماشین دیدی، `fly scale count 1` را اجرا کن.
 - اگر قبلاً appی با دو ماشین و بدون Volume داری، تمیزترین راه `fly apps destroy <app>` و اجرای دوبارهٔ workflow است. چیزی از دست نمی‌رود که دیپلوی بعدی هم پاکش نکند.
 
@@ -838,7 +838,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 | ربکا: در لینک کاربرها `{SERVER_IP}` یا آدرس اشتباه است | در پنل، **آدرس** و **پورت** هاست را تنظیم کن ([قدم ۵](#راهاندازی-نود-ربکا)) |
 | بعد از ری‌استارت در لاگ `Creating new database with admin/admin` می‌آید | دیتابیس 3x-ui روی Volume ماندگار نبوده ([ماندگاری داده‌ها](#ماندگاری-دادهها)) |
 | `securecookie: the value is not valid` در لاگ 3x-ui و مدام از پنل بیرون می‌افتی | مرورگر کوکی‌ای دارد که با دیتابیس قدیمیِ 3x-ui امضا شده. وقتی دیتابیس پاک شده یا دو ماشین روشن است (Fly.io) پیش می‌آید: مطمئن شو دقیقاً یک ماشین و Volume `xui_data` داری، بعد کوکی‌های آن سایت را پاک کن و دوباره وارد شو |
-| `autostopping machine … excess capacity` در `fly logs` | Fly ماشینِ بی‌ترافیک را متوقف کرده: app با `fly.toml` این مخزن دیپلوی نشده (`auto_stop_machines` باید `"off"` باشد). با workflow یا `fly-deploy.sh` دوباره دیپلوی کن |
+| `autostopping machine … excess capacity` در `fly logs` | Fly ماشینِ بی‌ترافیک را متوقف کرده: app با `fly.toml` این مخزن دیپلوی نشده (`auto_stop_machines` باید `"off"` باشد). با workflow یا `deploy/fly-deploy.sh` دوباره دیپلوی کن |
 | هنگام دیپلوی `needs volumes with name 'xui_data'` | در region ماشین Volume به نام `xui_data` نیست: `fly volumes create xui_data --region <region نشان‌داده‌شده در fly machine list> --size 1 -a <app>` |
 | Fly.io دو ماشین نشان می‌دهد | `fly scale count 1 -a <app>` (اسکریپت خودش این کار را می‌کند) |
 | تونل مدام قطع و وصل می‌شود | هر `TUNNEL_LINK` را فقط یک کانتینر باید داشته باشد؛ دومی اتصال اولی را می‌گیرد. Railway: Replicas روی ۱؛ Fly.io: یک ماشین؛ دیپلوی قدیمیِ جای دیگر را هم خاموش کن |
@@ -859,26 +859,26 @@ fly ips release <IPv4-اختصاصی> -a <app>
 
 | فایل | کار |
 |---|---|
-| `Dockerfile` | سه مرحله: یک مرحلهٔ موقت Debian که یک glibc کوچک می‌دهد، یک مرحلهٔ Debian برای SlipGate (فقط `amd64`، ورژن ثابت با SHA256) که در `/opt/slipgate` کپی می‌شود، و ایمیج 3x-ui که `supervisor bash curl gawk xz` و `ip`، `tc`، `ss` و `ping` واقعی (iproute2 و iputils؛ ردیف‌های GRE، xDi و SNI در تست اتصال صدایشان می‌کنند) را نصب می‌کند، باینری BackPack (تأیید با `SHA256SUMS`) را دانلود می‌کند، هسته‌های کمکی BackPack را نصب می‌کند (از طریق `helpers.sh`؛ اگر یکی نباشد build خطا می‌دهد)، `rebecca-node` و Xray (ورژن ثابت، تأیید با `rebecca.sha256`) را دانلود می‌کند و اسکریپت‌ها را کپی می‌کند |
-| `helpers.sh` | هسته‌های کمکی BackPack (NaiveProxy، sing-box، Xray) را نصب و بررسی می‌کند: ریلیزهایی که BackPack ثابت کرده، با SHA256، در `/usr/local/lib/backpack/helpers/`. `install` و `verify` موقع build اجرا می‌شوند (خطا یعنی خطای build)؛ `verify` با هر شروع دوباره اجرا می‌شود و خط‌های `[helpers]` را چاپ می‌کند |
-| `entrypoint.sh` | `XRAY_PANEL` را می‌خواند و همان حالت را آماده می‌کند (3x-ui: دیتابیس و پورت `2053` که با هر شروع دوباره تنظیم می‌شود)، وضعیت هسته‌ها را گزارش می‌دهد (`helpers.sh verify`؛ کانتینر را هیچ‌وقت متوقف نمی‌کند)، `panel-config.sh` را اجرا می‌کند، بعد `exec supervisord` |
-| `supervisord.conf` | برنامه‌ها: `backpack-webui`، `backpack-monitor` و `tunnel-setup` و `connection-test` (هر دو یک‌بار مصرف)؛ فایل پنلِ انتخاب‌شده را هم می‌خواند |
-| `panel-sanaei.conf` / `panel-rebecca.conf` | برنامهٔ هر حالت: `x-ui`، یا `rebecca-node` |
-| `rebecca-node.py` | `REBECCA_NODE_BUNDLE` و `REBECCA_NODE_PORT` را بررسی می‌کند، بسته را در Volume ذخیره می‌کند (مجوز `0600`) و `rebecca-node` را اجرا می‌کند |
-| `rebecca-node-cli.sh` | به‌صورت دستور `rebecca-node` نصب می‌شود؛ دکمه‌های «Restart service» و «Update service» پنل، نود را مجبور به اجرای آن می‌کنند (نسخهٔ اصلی Docker یا systemd می‌خواهد). `restart`، `up`، `down`، `status` و `version` روی supervisord کار می‌کنند؛ `update` و بقیه می‌گویند که نود بخشی از ایمیج است |
-| `rebecca.sha256` | چک‌سام دانلودهای Xray |
-| `panel-config.sh` | از `PANEL_*` فایل `/etc/backpack/webui.json` را می‌نویسد (اتمی، مجوز `0600`) و در نبودشان مقدار تصادفی می‌سازد |
-| `apply-link.sh` | `backpack link apply` را با `TUNNEL_LINK` اجرا می‌کند. کد خروج `4` («ساخته شد ولی هنوز وصل نشده») را موفقیت حساب می‌کند |
-| `conn-test.sh` | `backpack link apply` را با لینک تست اتصال `TEST_LINK` اجرا می‌کند (اول چک می‌کند واقعاً لینک تست باشد تا مقدار اشتباه پیام روشن بگیرد)، اول در لاگ می‌نویسد این میزبان چه چیزی می‌دهد (سوکت خام، `NET_ADMIN`، `/dev/net/tun`) و خروجی را با `[connection-test]` شروع می‌کند. بدون `TEST_LINK` فقط همین را می‌گوید |
-| `fake_systemctl.sh` | جایگزین `systemctl` برای کانتینر بدون systemd |
-| `fake_journalctl.sh` | جایگزین `journalctl`؛ لاگ‌ها را از `/var/log` می‌خواند تا صفحهٔ Logs پنل کار کند |
+| `Dockerfile` | سه مرحله: یک مرحلهٔ موقت Debian که یک glibc کوچک می‌دهد، یک مرحلهٔ Debian برای SlipGate (فقط `amd64`، ورژن ثابت با SHA256) که در `/opt/slipgate` کپی می‌شود، و ایمیج 3x-ui که `supervisor bash curl gawk xz` و `ip`، `tc`، `ss` و `ping` واقعی (iproute2 و iputils؛ ردیف‌های GRE، xDi و SNI در تست اتصال صدایشان می‌کنند) را نصب می‌کند، باینری BackPack (تأیید با `SHA256SUMS`) را دانلود می‌کند، هسته‌های کمکی BackPack را نصب می‌کند (از طریق `backpack/helpers.sh`؛ اگر یکی نباشد build خطا می‌دهد)، `rebecca-node` و Xray (ورژن ثابت، تأیید با `rebecca/rebecca.sha256`) را دانلود می‌کند و اسکریپت‌ها را کپی می‌کند |
+| `backpack/helpers.sh` | هسته‌های کمکی BackPack (NaiveProxy، sing-box، Xray) را نصب و بررسی می‌کند: ریلیزهایی که BackPack ثابت کرده، با SHA256، در `/usr/local/lib/backpack/helpers/`. `install` و `verify` موقع build اجرا می‌شوند (خطا یعنی خطای build)؛ `verify` با هر شروع دوباره اجرا می‌شود و خط‌های `[helpers]` را چاپ می‌کند |
+| `system/entrypoint.sh` | `XRAY_PANEL` را می‌خواند و همان حالت را آماده می‌کند (3x-ui: دیتابیس و پورت `2053` که با هر شروع دوباره تنظیم می‌شود)، وضعیت هسته‌ها را گزارش می‌دهد (`backpack/helpers.sh verify`؛ کانتینر را هیچ‌وقت متوقف نمی‌کند)، `backpack/panel-config.sh` را اجرا می‌کند، بعد `exec supervisord` |
+| `system/supervisord.conf` | برنامه‌ها: `backpack-webui`، `backpack-monitor` و `tunnel-setup` و `connection-test` (هر دو یک‌بار مصرف)؛ فایل پنلِ انتخاب‌شده را هم می‌خواند |
+| `sanaei/panel-sanaei.conf` / `rebecca/panel-rebecca.conf` | برنامهٔ هر حالت: `x-ui`، یا `rebecca-node` |
+| `rebecca/rebecca-node.py` | `REBECCA_NODE_BUNDLE` و `REBECCA_NODE_PORT` را بررسی می‌کند، بسته را در Volume ذخیره می‌کند (مجوز `0600`) و `rebecca-node` را اجرا می‌کند |
+| `rebecca/rebecca-node-cli.sh` | به‌صورت دستور `rebecca-node` نصب می‌شود؛ دکمه‌های «Restart service» و «Update service» پنل، نود را مجبور به اجرای آن می‌کنند (نسخهٔ اصلی Docker یا systemd می‌خواهد). `restart`، `up`، `down`، `status` و `version` روی supervisord کار می‌کنند؛ `update` و بقیه می‌گویند که نود بخشی از ایمیج است |
+| `rebecca/rebecca.sha256` | چک‌سام دانلودهای Xray |
+| `backpack/panel-config.sh` | از `PANEL_*` فایل `/etc/backpack/webui.json` را می‌نویسد (اتمی، مجوز `0600`) و در نبودشان مقدار تصادفی می‌سازد |
+| `backpack/apply-link.sh` | `backpack link apply` را با `TUNNEL_LINK` اجرا می‌کند. کد خروج `4` («ساخته شد ولی هنوز وصل نشده») را موفقیت حساب می‌کند |
+| `backpack/conn-test.sh` | `backpack link apply` را با لینک تست اتصال `TEST_LINK` اجرا می‌کند (اول چک می‌کند واقعاً لینک تست باشد تا مقدار اشتباه پیام روشن بگیرد)، اول در لاگ می‌نویسد این میزبان چه چیزی می‌دهد (سوکت خام، `NET_ADMIN`، `/dev/net/tun`) و خروجی را با `[connection-test]` شروع می‌کند. بدون `TEST_LINK` فقط همین را می‌گوید |
+| `system/fake_systemctl.sh` | جایگزین `systemctl` برای کانتینر بدون systemd |
+| `system/fake_journalctl.sh` | جایگزین `journalctl`؛ لاگ‌ها را از `/var/log` می‌خواند تا صفحهٔ Logs پنل کار کند |
 | `fly.toml` | تنظیمات Fly.io: یک ماشین، بدون توقف خودکار، Volume روی `/etc/x-ui`. Railway آن را نادیده می‌گیرد |
-| `fly-deploy.sh` | دیپلوی Fly.io با یک فرمان (app، Volume، secrets، دیپلوی، چک یک‌ماشین)؛ workflow یا خودت اجرایش می‌کنی |
-| `.github/workflows/fly-deploy.yml` | GitHub Action با نام *Deploy to Fly.io* که `fly-deploy.sh` را اجرا می‌کند |
-| `railway-deploy.sh` | دیپلوی Railway با یک فرمان (پروژه، سرویس، Volume، متغیرها، دامنه) |
-| `.github/workflows/railway-deploy.yml` | GitHub Action با نام *Deploy to Railway*؛ راهنما: [RAILWAY_FA.md](RAILWAY_FA.md) |
+| `deploy/fly-deploy.sh` | دیپلوی Fly.io با یک فرمان (app، Volume، secrets، دیپلوی، چک یک‌ماشین)؛ workflow یا خودت اجرایش می‌کنی |
+| `.github/workflows/fly-deploy.yml` | GitHub Action با نام *Deploy to Fly.io* که `deploy/fly-deploy.sh` را اجرا می‌کند |
+| `deploy/railway-deploy.sh` | دیپلوی Railway با یک فرمان (پروژه، سرویس، Volume، متغیرها، دامنه) |
+| `.github/workflows/railway-deploy.yml` | GitHub Action با نام *Deploy to Railway*؛ راهنما: [docs/RAILWAY_FA.md](docs/RAILWAY_FA.md) |
 | `.dockerignore` | مستندات و فایل‌های Fly را از ایمیج بیرون نگه می‌دارد |
-| `slipgate/start.sh` | محیط chroot و فایروال SlipGate را آماده می‌کند و `entrypoint.sh` آن را اجرا می‌کند |
+| `slipgate/start.sh` | محیط chroot و فایروال SlipGate را آماده می‌کند و `system/entrypoint.sh` آن را اجرا می‌کند |
 | `slipgate/entrypoint.sh` | کلیدها، رمز، تنظیمات و لینک‌ها را می‌سازد و همهٔ پروسه‌های SlipGate را اجرا می‌کند |
 | `slipgate/links.sh` | دستور `slipgate-links` |
 | `slipgate/panel-slipgate.conf` | برنامهٔ supervisord؛ فقط وقتی `SLIPGATE_DOMAIN` تنظیم است |

@@ -4,7 +4,7 @@
 # Safe to run again: what exists is reused, and a variable you leave empty keeps its value.
 #
 # The GitHub Action in .github/workflows/railway-deploy.yml runs this script; you can also run it
-# yourself:  RAILWAY_API_TOKEN=... TUNNEL_LINK='backpack://...' bash railway-deploy.sh
+# yourself:  RAILWAY_API_TOKEN=... TUNNEL_LINK='backpack://...' bash deploy/railway-deploy.sh
 #
 # Needs the Railway CLI (npm i -g @railway/cli), python3, and RAILWAY_API_TOKEN: an ACCOUNT token
 # (railway.com -> Account Settings -> Tokens, "No workspace"). A project token is not enough.
@@ -27,7 +27,7 @@ set -euo pipefail
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 RW=$(command -v railway || true)
 [ -n "$RW" ] || die "the Railway CLI is not installed: npm i -g @railway/cli"

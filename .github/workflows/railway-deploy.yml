@@ -2,7 +2,7 @@ name: Deploy to Railway
 
 # Run it from the Actions tab: "Deploy to Railway" -> "Run workflow".
 # Set the secret RAILWAY_API_TOKEN first (Settings -> Secrets and variables -> Actions); the guide
-# RAILWAY_FA.md explains every step. The work is done by railway-deploy.sh.
+# docs/RAILWAY_FA.md explains every step. The work is done by deploy/railway-deploy.sh.
 
 on:
   workflow_dispatch:
@@ -121,7 +121,7 @@ jobs:
           done
 
       - name: Deploy
-        run: bash railway-deploy.sh
+        run: bash deploy/railway-deploy.sh
         env:
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT: ${{ inputs.project_name || vars.RAILWAY_PROJECT }}

@@ -14,7 +14,7 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 | Platform | Status | Start here |
 |---|---|---|
 | **Railway** | Works out of the box | [Install in 5 steps](#install-in-5-steps) |
-| **Fly.io** | Works with the included GitHub Action or `fly-deploy.sh` | [Fly.io](#flyio) |
+| **Fly.io** | Works with the included GitHub Action or `deploy/fly-deploy.sh` | [Fly.io](#flyio) |
 | **Blitz.cloud** | Not allowed by its terms | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (optional) | Fly.io only | [SlipGate](#slipgate) |
 
@@ -182,9 +182,9 @@ The **Deploy to Railway** workflow does steps 3–5 for you: it finds or creates
 - An empty box keeps what the service already has. To remove a variable, delete it in Railway and delete the GitHub secret of the same name.
 - Already deployed by hand? Give the exact `project_name` and `service_name`, and disconnect the service's GitHub source, or every commit deploys twice.
 - `RAILWAY_AUTODEPLOY` = `true` (a repository variable) deploys on every push.
-- From your computer: `npm i -g @railway/cli`, export the same names, then `bash railway-deploy.sh`.
+- From your computer: `npm i -g @railway/cli`, export the same names, then `bash deploy/railway-deploy.sh`.
 
-Persian guide with every box explained: [RAILWAY_FA.md](RAILWAY_FA.md).
+Persian guide with every box explained: [docs/RAILWAY_FA.md](docs/RAILWAY_FA.md).
 
 ---
 
@@ -200,7 +200,7 @@ On Fly.io, after **Sync fork** run the *Deploy to Fly.io* workflow again (or set
 
 ## Variables
 
-Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER`, `GOOSE` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
+Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER`, `GOOSE` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `deploy/fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
 
 | Variable | Required? | Default | Description |
 |---|---|---|---|
@@ -239,9 +239,9 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `P
 
 For its HTTPS-based transports BackPack's Connection Test needs three helper programs: NaiveProxy and sing-box for **Naive / HTTP2**, and Xray for **XHTTP / TLS** and **REALITY / Vision**. Without them those rows are *Skipped*. This image installs them while it is built, so they are there at every start.
 
-- They are the releases BackPack itself pins, checked against their SHA256 and placed in `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/`, the only place BackPack looks. BackPack's own `install.sh` is not run here (it refuses NaiveProxy on Alpine); `helpers.sh` does the same step. NaiveProxy and sing-box are built for glibc, so the image also carries a small glibc runtime (about 3.6 MB).
+- They are the releases BackPack itself pins, checked against their SHA256 and placed in `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/`, the only place BackPack looks. BackPack's own `install.sh` is not run here (it refuses NaiveProxy on Alpine); `backpack/helpers.sh` does the same step. NaiveProxy and sing-box are built for glibc, so the image also carries a small glibc runtime (about 3.6 MB).
 - The **build fails** if a download fails, a checksum differs, or a helper is missing or does not run, so an image without its helpers is never deployed.
-- **To check a deployment:** the end of the build log and the start of the deploy log show `[helpers] OK naive …`, `OK sing-box …` and `OK xray …`. A `[helpers] WARNING … probably pins another version` means a newer BackPack expects other helper versions: update the pins at the top of `helpers.sh`.
+- **To check a deployment:** the end of the build log and the start of the deploy log show `[helpers] OK naive …`, `OK sing-box …` and `OK xray …`. A `[helpers] WARNING … probably pins another version` means a newer BackPack expects other helper versions: update the pins at the top of `backpack/helpers.sh`.
 
 ---
 
@@ -311,7 +311,7 @@ On **Fly.io**: create a GitHub secret `REBECCA_NODE_BUNDLE` and set the variable
 
 ```bash
 export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
-bash fly-deploy.sh        # together with TUNNEL_LINK and PANEL_*, as in the Fly.io section
+bash deploy/fly-deploy.sh        # together with TUNNEL_LINK and PANEL_*, as in the Fly.io section
 ```
 
 **4. Deploy and check.** The log should show:
@@ -394,7 +394,7 @@ The panel does not let you change its listener's address, port or trust while a 
 - Per-user speed and IP limits, and non-Xray protocols (OpenVPN, WireGuard, …), are **not expected to work** inside the container: they need firewall rights and kernel features. These have not been tested.
 - The node's **Restart service** button in the panel works: the node runs the `rebecca-node` command of this container, which restarts the node program (a few seconds; the panel reconnects by itself). On a panel with nothing else going on, a second press can be ignored: the panel gives it the number of the one before and the node, which remembers the numbers it has seen, answers from memory without restarting. Make any other change in the panel first, or run `rebecca-node restart` in the container's shell. **Update service** changes nothing: the node is part of the image, and the log says so. To use another version, deploy again (see below). Do **not** use **Reboot host**; it expects a normal server.
 - The same command works in the container's shell: `rebecca-node status`, `restart`, `down`, `up`, `version`.
-- rebecca-node is always the **latest release** at build time (checked against its published `.sha256`; while the newest release has no files yet, the previous one is used); Xray is pinned to `v26.11.9`. To pin the node, set `REBECCA_NODE_VERSION` in the `Dockerfile`; to change Xray, edit the `Dockerfile` and `rebecca.sha256`. A new node arrives only with a new deploy.
+- rebecca-node is always the **latest release** at build time (checked against its published `.sha256`; while the newest release has no files yet, the previous one is used); Xray is pinned to `v26.11.9`. To pin the node, set `REBECCA_NODE_VERSION` in the `Dockerfile`; to change Xray, edit the `Dockerfile` and `rebecca/rebecca.sha256`. A new node arrives only with a new deploy.
 - If you once updated the Xray core **from the panel**, that copy is in the volume and is used instead of the image's (the log says so).
 
 ---
@@ -468,9 +468,9 @@ The Railway container's filesystem is rebuilt on every deploy:
 
 To keep them: right-click the project canvas in Railway → **Volume** (or press `Ctrl+K` and search for Volume), attach it to the service, and set the **Mount Path** to `/etc/x-ui`. Use this path in both modes (the Rebecca node keeps its files in `/etc/x-ui/rebecca-node`). Only that path is recommended; a Volume on `/etc/backpack` has not been tested.
 
-On **Fly.io** it is the same, and worse: the filesystem is also reset every time the machine restarts or is stopped, not only on deploys. The `fly.toml` in this repository mounts a Fly volume named `xui_data` on `/etc/x-ui`, and `fly-deploy.sh` creates it for you (in the region of the machine). Without that volume this data is lost at every restart (3x-ui goes back to `admin` / `admin`). The container warns about a missing volume in its log.
+On **Fly.io** it is the same, and worse: the filesystem is also reset every time the machine restarts or is stopped, not only on deploys. The `fly.toml` in this repository mounts a Fly volume named `xui_data` on `/etc/x-ui`, and `deploy/fly-deploy.sh` creates it for you (in the region of the machine). Without that volume this data is lost at every restart (3x-ui goes back to `admin` / `admin`). The container warns about a missing volume in its log.
 
-On every platform, `entrypoint.sh` sets the 3x-ui panel port back to `2053` at each start; the rest of what is in the volume (users, inbounds, admin password) is kept.
+On every platform, `system/entrypoint.sh` sets the 3x-ui panel port back to `2053` at each start; the rest of what is in the volume (users, inbounds, admin password) is kept.
 
 ---
 
@@ -506,7 +506,7 @@ Railway needs nothing special. On other platforms the tunnel can drop because th
 
 ### Fly.io
 
-Fly stops a machine that receives no incoming web traffic, and a first deploy creates **two machines** by default. Both break this project: the tunnel only dials out, so Fly sees an idle app; and two machines with one `TUNNEL_LINK` take the tunnel away from each other, each with its own empty panel database. The `fly.toml` in this repository turns both off (no auto-stop, one machine, 512 MB, a volume on `/etc/x-ui`), and `fly-deploy.sh` does the whole deployment for you.
+Fly stops a machine that receives no incoming web traffic, and a first deploy creates **two machines** by default. Both break this project: the tunnel only dials out, so Fly sees an idle app; and two machines with one `TUNNEL_LINK` take the tunnel away from each other, each with its own empty panel database. The `fly.toml` in this repository turns both off (no auto-stop, one machine, 512 MB, a volume on `/etc/x-ui`), and `deploy/fly-deploy.sh` does the whole deployment for you.
 
 #### Automatic: GitHub Actions (recommended)
 
@@ -570,7 +570,7 @@ Optional **variables** (the *Variables* tab of the same page): `FLY_APP_NAME` (t
 
 On Fly.io the ports Cloudflare proxies are **always open** (there is no variable), each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
 
-- `2053` is not open in 3x-ui mode (the panel itself is there). In Rebecca mode `fly-deploy.sh` and the workflow open it when `XRAY_PANEL=rebecca` is given.
+- `2053` is not open in 3x-ui mode (the panel itself is there). In Rebecca mode `deploy/fly-deploy.sh` and the workflow open it when `XRAY_PANEL=rebecca` is given.
 - 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
 - With SlipGate on, `80` and `443` belong to SlipGate and `8443` to the BackPack panel.
 - In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
@@ -584,7 +584,7 @@ export TUNNEL_LINK='backpack://...' PANEL_PASSWORD='choose-a-strong-password'
 export FLY_APP_NAME=my-unique-app-name      # lowercase letters, digits, dashes
 # for a Rebecca node:  export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
 fly auth login
-bash fly-deploy.sh
+bash deploy/fly-deploy.sh
 ```
 
 Running it again just redeploys.
@@ -593,7 +593,7 @@ Running it again just redeploys.
 
 - The public address `https://<app>.fly.dev:7777/<path>/` shows the BackPack panel.
 - The 3x-ui panel is not public. Run `fly proxy 2053:2053 -a <app>`, open `http://localhost:2053/` and change the first-login `admin` / `admin` at once.
-- Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the ports. Do not merge that branch; use the workflow or `fly-deploy.sh`.
+- Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the ports. Do not merge that branch; use the workflow or `deploy/fly-deploy.sh`.
 - The script checks the machine count for you. If you ever see two machines in `fly machine list`, run `fly scale count 1`.
 - If you already have an app with two machines and no volume, the cleanest fix is `fly apps destroy <app>` and then running the workflow again. Nothing is lost that a redeploy would not have wiped anyway.
 
@@ -761,7 +761,7 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 | Rebecca: users' links show `{SERVER_IP}` or a wrong address | In your panel, set **Address** and **Port** of the host ([step 5](#setting-up-the-rebecca-node)) |
 | `Creating new database with admin/admin` in the log after a restart | The 3x-ui database was not on a persistent volume (see [Persistence](#persistence)) |
 | `securecookie: the value is not valid` in the 3x-ui log, and you keep getting logged out | The browser holds a login cookie signed by an older 3x-ui database. It happens when the database was lost or two machines are running (Fly.io): make sure there is exactly one machine and the `xui_data` volume, then clear the site's cookies and sign in again |
-| `autostopping machine … excess capacity` in `fly logs` | Fly stopped an idle machine: the app was not deployed with this repository's `fly.toml` (`auto_stop_machines` must be `"off"`). Redeploy with the workflow or `fly-deploy.sh` |
+| `autostopping machine … excess capacity` in `fly logs` | Fly stopped an idle machine: the app was not deployed with this repository's `fly.toml` (`auto_stop_machines` must be `"off"`). Redeploy with the workflow or `deploy/fly-deploy.sh` |
 | `needs volumes with name 'xui_data'` when deploying | There is no `xui_data` volume in the machine's region: `fly volumes create xui_data --region <region shown by fly machine list> --size 1 -a <app>` |
 | Fly.io shows two machines | `fly scale count 1 -a <app>` (the script does this itself) |
 | The tunnel keeps dropping and reconnecting | Only one container may use a given `TUNNEL_LINK`; a second one takes the connection from the first. Railway: Replicas = 1; Fly.io: one machine; stop any old deployment still running elsewhere |
@@ -782,26 +782,26 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 
 | File | Role |
 |---|---|
-| `Dockerfile` | Three stages: a throw-away Debian stage that supplies a small glibc runtime, a Debian stage for SlipGate (`amd64` only, pinned, SHA256-checked) copied to `/opt/slipgate`, then the 3x-ui image, which installs `supervisor bash curl gawk xz` and the real `ip`, `tc`, `ss` and `ping` (iproute2, iputils: the Connection Test's GRE, xDi and SNI rows call them), downloads the BackPack binary (verified with `SHA256SUMS`), installs BackPack's helpers (through `helpers.sh`; the build fails if one is missing), downloads `rebecca-node` and Xray (pinned, verified with `rebecca.sha256`), and copies the scripts |
-| `helpers.sh` | Installs and checks BackPack's helpers (NaiveProxy, sing-box, Xray): the releases BackPack pins, SHA256-checked, into `/usr/local/lib/backpack/helpers/`. `install` and `verify` run during the build (a failure fails the build); `verify` runs again at every start and prints the `[helpers]` lines |
-| `entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), reports the helpers (`helpers.sh verify`, never stops the container), runs `panel-config.sh`, then `exec supervisord` |
-| `supervisord.conf` | Programs: `backpack-webui`, `backpack-monitor`, and `tunnel-setup` and `connection-test` (both one-shot); it includes the chosen panel's file |
-| `panel-sanaei.conf` / `panel-rebecca.conf` | The program of each mode: `x-ui`, or `rebecca-node` |
-| `rebecca-node.py` | Checks `REBECCA_NODE_BUNDLE` and `REBECCA_NODE_PORT`, saves the bundle in the volume (mode `0600`) and runs `rebecca-node` |
-| `rebecca-node-cli.sh` | Installed as the command `rebecca-node`, which the panel's "Restart service" and "Update service" buttons make the node run (the real one needs Docker or systemd). `restart`, `up`, `down`, `status`, `version` act on supervisord; `update` and the others say that the node is part of the image |
-| `rebecca.sha256` | Checksums of the Xray downloads |
-| `panel-config.sh` | Writes `/etc/backpack/webui.json` from `PANEL_*` (atomically, mode `0600`) and generates random values when they are missing |
-| `apply-link.sh` | Runs `backpack link apply` with `TUNNEL_LINK`. Exit code `4` ("created but not connected yet") counts as success |
-| `conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message), first logging what this host grants (raw sockets, `NET_ADMIN`, `/dev/net/tun`), and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
-| `fake_systemctl.sh` | Stand-in for `systemctl` in a container without systemd |
-| `fake_journalctl.sh` | Stand-in for `journalctl`; reads logs from `/var/log` so the panel's Logs page works |
+| `Dockerfile` | Three stages: a throw-away Debian stage that supplies a small glibc runtime, a Debian stage for SlipGate (`amd64` only, pinned, SHA256-checked) copied to `/opt/slipgate`, then the 3x-ui image, which installs `supervisor bash curl gawk xz` and the real `ip`, `tc`, `ss` and `ping` (iproute2, iputils: the Connection Test's GRE, xDi and SNI rows call them), downloads the BackPack binary (verified with `SHA256SUMS`), installs BackPack's helpers (through `backpack/helpers.sh`; the build fails if one is missing), downloads `rebecca-node` and Xray (pinned, verified with `rebecca/rebecca.sha256`), and copies the scripts |
+| `backpack/helpers.sh` | Installs and checks BackPack's helpers (NaiveProxy, sing-box, Xray): the releases BackPack pins, SHA256-checked, into `/usr/local/lib/backpack/helpers/`. `install` and `verify` run during the build (a failure fails the build); `verify` runs again at every start and prints the `[helpers]` lines |
+| `system/entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), reports the helpers (`backpack/helpers.sh verify`, never stops the container), runs `backpack/panel-config.sh`, then `exec supervisord` |
+| `system/supervisord.conf` | Programs: `backpack-webui`, `backpack-monitor`, and `tunnel-setup` and `connection-test` (both one-shot); it includes the chosen panel's file |
+| `sanaei/panel-sanaei.conf` / `rebecca/panel-rebecca.conf` | The program of each mode: `x-ui`, or `rebecca-node` |
+| `rebecca/rebecca-node.py` | Checks `REBECCA_NODE_BUNDLE` and `REBECCA_NODE_PORT`, saves the bundle in the volume (mode `0600`) and runs `rebecca-node` |
+| `rebecca/rebecca-node-cli.sh` | Installed as the command `rebecca-node`, which the panel's "Restart service" and "Update service" buttons make the node run (the real one needs Docker or systemd). `restart`, `up`, `down`, `status`, `version` act on supervisord; `update` and the others say that the node is part of the image |
+| `rebecca/rebecca.sha256` | Checksums of the Xray downloads |
+| `backpack/panel-config.sh` | Writes `/etc/backpack/webui.json` from `PANEL_*` (atomically, mode `0600`) and generates random values when they are missing |
+| `backpack/apply-link.sh` | Runs `backpack link apply` with `TUNNEL_LINK`. Exit code `4` ("created but not connected yet") counts as success |
+| `backpack/conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message), first logging what this host grants (raw sockets, `NET_ADMIN`, `/dev/net/tun`), and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
+| `system/fake_systemctl.sh` | Stand-in for `systemctl` in a container without systemd |
+| `system/fake_journalctl.sh` | Stand-in for `journalctl`; reads logs from `/var/log` so the panel's Logs page works |
 | `fly.toml` | Fly.io settings: one machine, no auto-stop, a volume on `/etc/x-ui`. Railway ignores it |
-| `fly-deploy.sh` | One-command Fly.io deployment (app, volume, secrets, deploy, one-machine check); run by the workflow or by hand |
-| `.github/workflows/fly-deploy.yml` | The *Deploy to Fly.io* GitHub Action; it runs `fly-deploy.sh` |
-| `railway-deploy.sh` | One-command Railway deployment (project, service, volume, variables, domain) |
-| `.github/workflows/railway-deploy.yml` | The *Deploy to Railway* GitHub Action; see [RAILWAY_FA.md](RAILWAY_FA.md) |
+| `deploy/fly-deploy.sh` | One-command Fly.io deployment (app, volume, secrets, deploy, one-machine check); run by the workflow or by hand |
+| `.github/workflows/fly-deploy.yml` | The *Deploy to Fly.io* GitHub Action; it runs `deploy/fly-deploy.sh` |
+| `deploy/railway-deploy.sh` | One-command Railway deployment (project, service, volume, variables, domain) |
+| `.github/workflows/railway-deploy.yml` | The *Deploy to Railway* GitHub Action; see [docs/RAILWAY_FA.md](docs/RAILWAY_FA.md) |
 | `.dockerignore` | Keeps the docs and the Fly files out of the image |
-| `slipgate/start.sh` | Prepares SlipGate's chroot and firewall, then runs its `entrypoint.sh` |
+| `slipgate/start.sh` | Prepares SlipGate's chroot and firewall, then runs its `system/entrypoint.sh` |
 | `slipgate/entrypoint.sh` | Makes the keys, password, configuration and links, and runs every SlipGate process |
 | `slipgate/links.sh` | The `slipgate-links` command |
 | `slipgate/panel-slipgate.conf` | The supervisord program; only when `SLIPGATE_DOMAIN` is set |
