@@ -33,6 +33,7 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 - [Fly.io and Blitz.cloud](#flyio-and-blitzcloud)
 - [SlipGate](#slipgate)
 - [GooseRelayVPN](#goose)
+- [C-Tunnel](#ctunnel)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 - [Technical details](#technical-details)
@@ -205,6 +206,8 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `P
 |---|---|---|---|
 | `TUNNEL_LINK` | To build the tunnel | empty | The full Setup Link `backpack://…` (the whole `sudo backpack link apply 'backpack://…'` line printed with it works too). Optional for a deploy: without it everything else still runs, and no tunnel is created. **It contains the tunnel's token; keep it secret.** |
 | `TEST_LINK` | No | empty | A Connection Test link `backpack://t.…` (or the whole `sudo backpack link apply 'backpack://t.…'` line). Runs BackPack's Connection Test when the container starts and prints the verdict in the log. See [Testing the connection](#testing-the-connection). Remove it when you are done |
+| `CTUNNEL_LINK` | No | empty | A `ctunnel://…` link of a Reverse layer-4 method: runs [C-Tunnel](#ctunnel) next to BackPack; `off` turns it off |
+| `CTUNNEL_TEST_LINK` | No | empty | A `ctunnel-test://…` link: runs [C-Tunnel's connection test](#ctunnel) |
 | `GOOSE` | No | off | `yes` runs the [GooseRelayVPN](#goose) server on port `9443`; `no` removes it. On Fly.io, empty keeps what the app has |
 | `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
 | `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or the panel's port in `fly.toml`) must match |
@@ -541,6 +544,7 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 | `backpack_webui` | BackPack web panel | on |
 | `backpack_monitor` | Watchdog | on |
 | `tunnel_link` | Setup Link | secret |
+| `ctunnel_link`, `ctunnel_test_link` | [C-Tunnel](#ctunnel) links | secrets |
 | `test_link` | Connection Test link | secret |
 | `panel_password` | BackPack panel password | secret |
 | `panel_port` | BackPack panel port | `7777` |
@@ -620,6 +624,18 @@ fly machine list                                     # must show exactly ONE mac
 - **Railway:** needs a TCP Proxy on port `9443` (the workflow creates it). If you add it by hand, redeploy. If the Rebecca node already uses the TCP Proxy, you may not get a second one.
 - Limits: about 20,000 requests a day per Google account, TCP only. Do not use your main Google account.
 - Whoever has the key can also reach this server's local services: keep it private and change the Sanaei panel's default password.
+
+<a id="ctunnel"></a>
+
+## C-Tunnel (optional)
+
+[C-Tunnel](https://github.com/CIAUB/C-Tunnel) (AGPL-3.0) runs next to BackPack as a second tunnel to your Iran server. Set `CTUNNEL_LINK` (in GitHub Actions, the secret or the `ctunnel_link` box); `off` turns it off.
+
+1. On the Iran server, create a tunnel in C-Tunnel with a **Reverse layer-4** method (`tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `atlas`, `helios`, …). Give the address of this app's outgoing connection as the Kharej IP.
+2. Forward ports to the ports of your inbounds here, using different Iran ports than BackPack does.
+3. Put the `ctunnel://…` link it prints in `CTUNNEL_LINK` and deploy. The `[ctunnel]` lines of the log show the result.
+
+Other methods (Direct mode, or anything that needs a network interface) are refused: a container cannot run them. To measure first, put the link of `ctunnel conntest-server` in `CTUNNEL_TEST_LINK` and read the `[ctunnel-test]` lines; remove it afterwards. Both links carry secrets: keep them in variables or secrets.
 
 <a id="slipgate"></a>
 

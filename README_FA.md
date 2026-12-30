@@ -34,6 +34,7 @@
 - [Fly.io و Blitz.cloud](#flyio-و-blitzcloud)
 - [SlipGate](#slipgate)
 - [GooseRelayVPN](#goose)
+- [C-Tunnel](#ctunnel)
 - [امنیت](#امنیت)
 - [عیب‌یابی](#عیبیابی)
 - [جزئیات فنی](#جزئیات-فنی)
@@ -222,6 +223,8 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 |---|---|---|---|
 | `TUNNEL_LINK` | برای ساخت تونل | خالی | Setup Link کامل `backpack://…` (کل خط `sudo backpack link apply 'backpack://…'` هم که کنارش چاپ می‌شود قبول است). برای دیپلوی اختیاری است: خالی باشد، بقیه اجرا می‌شوند و تونلی ساخته نمی‌شود. **توکن تونل داخل آن است؛ محرمانه نگهش دار.** |
 | `TEST_LINK` | نه | خالی | لینک تست اتصال `backpack://t.…` (یا کل خط `sudo backpack link apply 'backpack://t.…'`). «تست اتصال» (Connection Test) خود BackPack را موقع بالا آمدن کانتینر اجرا می‌کند و نتیجه را در لاگ چاپ می‌کند. [آزمایش اتصال](#آزمایش-اتصال). بعد از تمام شدن تست پاکش کن |
+| `CTUNNEL_LINK` | نه | خالی | لینک `ctunnel://…` با روش Reverse لایه ۴: [C-Tunnel](#ctunnel) را کنار BackPack اجرا می‌کند؛ `off` خاموشش می‌کند |
+| `CTUNNEL_TEST_LINK` | نه | خالی | لینک `ctunnel-test://…`: [تست اتصال C-Tunnel](#ctunnel) را اجرا می‌کند |
 | `GOOSE` | نه | خاموش | `yes` سرور [GooseRelayVPN](#goose) را روی پورت `9443` اجرا می‌کند و `no` آن را برمی‌دارد. روی Fly.io خالی باشد، وضعیت قبلی می‌ماند |
 | `XRAY_PANEL` | نه | `sanaei` | کنار تونل چه اجرا شود: `sanaei` (پنل 3x-ui؛ `3x-ui` هم قبول است) یا `rebecca` (فقط نود ربکا؛ `rebecca-node` هم قبول است). هر مقدار دیگری کانتینر را با پیام خطا در لاگ متوقف می‌کند |
 | `REBECCA_NODE_BUNDLE` | در حالت نود | خالی | **بستهٔ نصب نود** (Node install bundle) که پنل ربکا برای این نود می‌دهد، کامل: گواهی و کلید خصوصی. [راه‌اندازی نود ربکا](#راهاندازی-نود-ربکا). **محرمانه است.** |
@@ -605,6 +608,7 @@ fly tokens create org -o personal -x 8760h
 | `backpack_webui` | پنل وب BackPack | روشن |
 | `backpack_monitor` | watchdog | روشن |
 | `tunnel_link` | Setup Link | Secret |
+| `ctunnel_link`، `ctunnel_test_link` | لینک‌های [C-Tunnel](#ctunnel) | Secret |
 | `test_link` | لینک تست اتصال | Secret |
 | `panel_password` | رمز پنل BackPack | Secret |
 | `panel_port` | پورت پنل BackPack | `7777` |
@@ -708,6 +712,18 @@ fly machine list                                     # باید دقیقاً ی�
 - **Railway:** به TCP Proxy روی پورت `9443` نیاز دارد (workflow می‌سازد). بعد از ساختن دستی، دوباره دیپلوی کن. اگر TCP Proxy را نود ربکا گرفته، شاید نتوانی دومی بسازی.
 - محدودیت: حدود ۲۰ هزار درخواست در روز برای هر حساب گوگل، فقط TCP. از حساب اصلی گوگلت استفاده نکن.
 - هر کسی که کلید را داشته باشد به سرویس‌های داخلی همین سرور هم دسترسی دارد؛ کلید را به کسی نده و رمز پیش‌فرض پنل ثنایی را عوض کن.
+
+<a id="ctunnel"></a>
+
+## C-Tunnel (اختیاری)
+
+[C-Tunnel](https://github.com/CIAUB/C-Tunnel) (با لایسنس AGPL-3.0) به‌عنوان تونل دوم به سرور ایران، کنار BackPack اجرا می‌شود. متغیر `CTUNNEL_LINK` را بگذار (در GitHub Actions: secret با همین نام یا کادر `ctunnel_link`). مقدار `off` آن را خاموش می‌کند.
+
+1. روی سرور ایران در C-Tunnel یک تونل با روش **Reverse لایه ۴** بساز (`tcp`، `tcpmux`، `ws`، `wsmux`، `wss`، `wssmux`، `udp`، `atlas`، `helios` و…). به‌جای IP خارج، آدرس خروجی همین اپ را بده.
+2. پورت‌ها را به پورت inboundهای اینجا هدایت کن؛ پورت‌های سمت ایران باید با پورت‌های BackPack فرق داشته باشند.
+3. لینک `ctunnel://…` را در `CTUNNEL_LINK` بگذار و دیپلوی کن. نتیجه در خط‌های `[ctunnel]` لاگ است.
+
+روش‌های دیگر (حالت Direct یا هر چیزی که کارت شبکه بخواهد) رد می‌شوند، چون در کانتینر اجرا نمی‌شوند. برای سنجیدن روش‌ها، لینک `ctunnel conntest-server` را در `CTUNNEL_TEST_LINK` بگذار، خط‌های `[ctunnel-test]` را بخوان و بعد پاکش کن. هر دو لینک رمز دارند؛ فقط در Variables یا secretها نگهشان دار.
 
 <a id="slipgate"></a>
 
