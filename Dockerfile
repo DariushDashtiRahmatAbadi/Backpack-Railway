@@ -77,6 +77,25 @@ RUN set -eux; \
     [ "$(git rev-parse HEAD)" = "$CTUNNEL_COMMIT" ]; \
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/ctunnel ./cmd/ctunnel-engine
 
+# EZTunnel (optional, EZTUNNEL_CODE): built from the pinned release, with ez-config (ours), which does
+# what its interactive manager does with a pairing code. https://github.com/B3hnamR/EZTunnel (AGPL-3.0).
+# The commit is checked, Cargo.lock pins the crates. BoringSSL (its Chrome-like TLS) needs cmake and C++,
+# and bindgen needs a dynamically linked build.
+FROM rust:1-alpine AS eztunnel
+
+ARG EZTUNNEL_VERSION=v0.18.0
+ARG EZTUNNEL_COMMIT=e35c92a5c3fb01bb247e792497060a034a03b093
+
+RUN apk add --no-cache git musl-dev make cmake g++ perl linux-headers clang-dev
+RUN set -eux; \
+    git clone --depth 1 --branch "$EZTUNNEL_VERSION" https://github.com/B3hnamR/EZTunnel /src; \
+    [ "$(git -C /src rev-parse HEAD)" = "$EZTUNNEL_COMMIT" ]
+COPY eztunnel/ez-config.rs /src/src/bin/ez-config.rs
+RUN set -eux; \
+    cd /src; \
+    RUSTFLAGS="-C target-feature=-crt-static" cargo build --release --locked --bin eztunnel --bin ez-config; \
+    mkdir /out; cp target/release/eztunnel target/release/ez-config /out/
+
 # The image that runs.
 FROM ghcr.io/mhsanaei/3x-ui:latest
 
@@ -92,7 +111,7 @@ FROM ghcr.io/mhsanaei/3x-ui:latest
 # Connection Test needs the real ones of: the GRE row runs `ip link add ... type gre key N`, the
 # L3 rows (xDi, SNI) run `tc qdisc replace` and set the queue length, and the path checks use
 # `ss` and `ping -M do`. They only matter where the host grants CAP_NET_ADMIN and /dev/net/tun.
-RUN apk add --no-cache supervisor bash curl gawk xz iproute2 iproute2-tc iproute2-ss iputils-ping nftables \
+RUN apk add --no-cache supervisor bash curl gawk xz iproute2 iproute2-tc iproute2-ss iputils-ping nftables libstdc++ libgcc \
     && mkdir -p /etc/supervisor/conf.d /etc/supervisor/custom.d /etc/supervisor/panel.d /etc/systemd/system /etc/backpack /var/log \
     # BackPack calls sudo; there is nobody to elevate to in a container
     && printf '#!/bin/bash\nexec "$@"\n' > /usr/bin/sudo && chmod +x /usr/bin/sudo \
@@ -201,6 +220,10 @@ COPY goose/panel-goose.conf /usr/local/share/backpack-railway/
 COPY --from=ctunnel /out/ /usr/local/bin/
 COPY --chmod=0755 ctunnel/apply.sh /usr/local/bin/ctunnel-apply.sh
 COPY --chmod=0755 ctunnel/test.sh /usr/local/bin/ctunnel-test.sh
+COPY --from=eztunnel /out/ /usr/local/bin/
+COPY --chmod=0755 eztunnel/start.sh /usr/local/bin/eztunnel-start.sh
+# fail the build, not the deploy, if the binaries cannot run on this image
+RUN eztunnel --version
 COPY system/fake_systemctl.sh /usr/bin/systemctl
 COPY system/fake_journalctl.sh /usr/bin/journalctl
 COPY backpack/apply-link.sh /usr/local/bin/apply-link.sh
