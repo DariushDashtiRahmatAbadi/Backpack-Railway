@@ -63,6 +63,20 @@ RUN set -eux; \
     [ "$(git rev-parse HEAD)" = "$GOOSE_COMMIT" ]; \
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$GOOSE_VERSION" -o /goose-server ./cmd/server
 
+# C-Tunnel (optional, CTUNNEL_LINK): its manager and engine, built from the pinned release.
+# https://github.com/CIAUB/C-Tunnel (AGPL-3.0). The commit is checked, go.sum checks the modules.
+FROM golang:1.26-alpine AS ctunnel
+
+ARG CTUNNEL_VERSION=v2.2.1
+ARG CTUNNEL_COMMIT=b7b51733196f0b24d09fa5c5ba55b206dee26439
+
+RUN set -eux; \
+    apk add --no-cache git; \
+    git clone --depth 1 --branch "$CTUNNEL_VERSION" https://github.com/CIAUB/C-Tunnel /src; \
+    cd /src; \
+    [ "$(git rev-parse HEAD)" = "$CTUNNEL_COMMIT" ]; \
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/ctunnel ./cmd/ctunnel-engine
+
 # The image that runs.
 FROM ghcr.io/mhsanaei/3x-ui:latest
 
@@ -184,6 +198,9 @@ COPY --from=goose /src/apps_script/Code.gs /usr/local/share/backpack-railway/goo
 COPY --chmod=0755 goose/start.sh /usr/local/bin/goose-start.sh
 COPY --chmod=0755 goose/info.sh /usr/local/bin/goose-info
 COPY goose/panel-goose.conf /usr/local/share/backpack-railway/
+COPY --from=ctunnel /out/ /usr/local/bin/
+COPY --chmod=0755 ctunnel/apply.sh /usr/local/bin/ctunnel-apply.sh
+COPY --chmod=0755 ctunnel/test.sh /usr/local/bin/ctunnel-test.sh
 COPY fake_systemctl.sh /usr/bin/systemctl
 COPY fake_journalctl.sh /usr/bin/journalctl
 COPY apply-link.sh /usr/local/bin/apply-link.sh

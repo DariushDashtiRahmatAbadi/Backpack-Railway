@@ -35,6 +35,9 @@
 #                     optional, see slipgate/README.md. The app keeps the values.
 #   GOOSE             optional: yes runs the GooseRelayVPN server on port 9443, no removes it.
 #                     Empty keeps. The key is generated and printed in the logs.
+#   CTUNNEL_LINK      optional: a ctunnel://... link of a Reverse layer-4 method (C-Tunnel next to
+#                     BackPack). The app keeps it; "off" turns it off.
+#   CTUNNEL_TEST_LINK optional: a ctunnel-test://... link; runs C-Tunnel's connection test.
 #   FLY_APP_NAME      app name: lowercase letters, digits and dashes, unique on all of Fly.io
 #                     (in GitHub Actions the default is backpack-<repository owner>)
 #   FLY_REGION        Fly region code (default: fra; an app that already has machines keeps their region)
@@ -200,7 +203,7 @@ if [ -n "${REBECCA_CONTROL_BOOTSTRAP:-}" ]; then
 fi
 secrets=()
 set_names=()   # only these are printed: a value may hold a private key
-for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD \
+for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD CTUNNEL_LINK CTUNNEL_TEST_LINK \
             XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT \
             REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP \
             SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN GOOSE; do

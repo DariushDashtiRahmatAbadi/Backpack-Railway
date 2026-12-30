@@ -44,6 +44,14 @@ on:
         type: choice
         default: default
         options: [default, "yes", "no"]
+      ctunnel_link:
+        description: "C-Tunnel link ctunnel://... (empty = secret CTUNNEL_LINK; off turns it off)"
+        type: string
+        required: false
+      ctunnel_test_link:
+        description: "C-Tunnel test link (empty = secret CTUNNEL_TEST_LINK)"
+        type: string
+        required: false
       tunnel_link:
         description: "Setup Link backpack://... (empty = secret TUNNEL_LINK)"
         type: string
@@ -107,7 +115,7 @@ jobs:
       # Values typed into the form are hidden in the logs before any step can print them.
       - name: Hide secret values
         run: |
-          jq -r '.inputs // {} | [.tunnel_link, .test_link, .panel_password, .rebecca_node_bundle, .rebecca_control_bootstrap] | .[] | select(. != null and . != "")' "$GITHUB_EVENT_PATH" |
+          jq -r '.inputs // {} | [.ctunnel_link, .ctunnel_test_link, .tunnel_link, .test_link, .panel_password, .rebecca_node_bundle, .rebecca_control_bootstrap] | .[] | select(. != null and . != "")' "$GITHUB_EVENT_PATH" |
           while IFS= read -r value; do
               echo "::add-mask::${value//'%'/%25}"
           done
@@ -124,6 +132,8 @@ jobs:
           BACKPACK_WEBUI: ${{ inputs.backpack_webui != 'default' && inputs.backpack_webui || vars.BACKPACK_WEBUI }}
           BACKPACK_MONITOR: ${{ inputs.backpack_monitor != 'default' && inputs.backpack_monitor || vars.BACKPACK_MONITOR }}
           GOOSE: ${{ inputs.goose != 'default' && inputs.goose || vars.GOOSE }}
+          CTUNNEL_LINK: ${{ inputs.ctunnel_link || secrets.CTUNNEL_LINK }}
+          CTUNNEL_TEST_LINK: ${{ inputs.ctunnel_test_link || secrets.CTUNNEL_TEST_LINK }}
           TUNNEL_LINK: ${{ inputs.tunnel_link || secrets.TUNNEL_LINK }}
           TEST_LINK: ${{ inputs.test_link || secrets.TEST_LINK }}
           PANEL_PASSWORD: ${{ inputs.panel_password || secrets.PANEL_PASSWORD }}
