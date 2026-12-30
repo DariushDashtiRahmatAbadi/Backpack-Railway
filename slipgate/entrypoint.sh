@@ -97,15 +97,16 @@ while read -r tag sub port; do
     esac
     case $transport in
         dnstt)
-            extra="\"dnstt\": {\"mtu\": 1232, \"private_key\": \"$DATA/server.key\", \"public_key\": \"$PUB\"}"
-            commands+=("dnstt-server -privkey-file $DATA/server.key -mtu 1232 $d 127.0.0.1:$port $target") ;;
+        # DNS answers stay at 512 bytes: large ones were often lost on a live Fly app.
+            extra="\"dnstt\": {\"mtu\": 512, \"private_key\": \"$DATA/server.key\", \"public_key\": \"$PUB\"}"
+            commands+=("dnstt-server -privkey-file $DATA/server.key -mtu 512 $d 127.0.0.1:$port $target") ;;
         slipstream)
             make_cert "$d"
             extra="\"slipstream\": {\"cert\": \"$DATA/certs/$d.crt\", \"key\": \"$DATA/certs/$d.key\"}"
             commands+=("slipstream-server --dns-listen-host 127.0.0.1 --dns-listen-port $port --cert $DATA/certs/$d.crt --key $DATA/certs/$d.key --domain $d --target-address $target") ;;
         vaydns)
-            extra="\"vaydns\": {\"mtu\": 1232, \"private_key\": \"$DATA/server.key\", \"public_key\": \"$PUB\"}"
-            commands+=("vaydns-server -udp 127.0.0.1:$port -privkey-file $DATA/server.key -mtu 1232 -domain $d -upstream $target -idle-timeout 10s -keepalive 2s") ;;
+            extra="\"vaydns\": {\"mtu\": 512, \"private_key\": \"$DATA/server.key\", \"public_key\": \"$PUB\"}"
+            commands+=("vaydns-server -udp 127.0.0.1:$port -privkey-file $DATA/server.key -mtu 512 -domain $d -upstream $target -idle-timeout 10s -keepalive 2s") ;;
         soar)
             extra="\"soar\": {\"private_key\": \"$DATA/soar.key\", \"public_key\": \"$SOAR_PUB\"}"
             if [ "$backend" = ssh ]; then
