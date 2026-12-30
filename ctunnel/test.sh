@@ -2,4 +2,4 @@
 # One-shot: C-Tunnel's connection test, when $CTUNNEL_TEST_LINK (ctunnel-test://...) is set.
 [ -n "${CTUNNEL_TEST_LINK:-}" ] || exit 0
 echo "[ctunnel-test] testing the layer-4 methods; this takes a few minutes..."
-/usr/local/bin/ctunnel conntest -only tcp,tcpmux,ws,wsmux,wss,wssmux,udp "${CTUNNEL_TEST_LINK}" 2>&1 | sed -u 's/^/[ctunnel-test] /'
+/usr/local/bin/ctunnel conntest -only tcp,tcpmux,ws,wsmux,wss,wssmux,udp "${CTUNNEL_TEST_LINK}" 2>&1 | while IFS= read -r line; do printf '[ctunnel-test] %s\n' "$line"; done
