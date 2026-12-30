@@ -642,7 +642,7 @@ fly machine list                                     # must show exactly ONE mac
 
 [C-Tunnel](https://github.com/CIAUB/C-Tunnel) (AGPL-3.0) runs next to BackPack as a second tunnel to your Iran server. Set `CTUNNEL_LINK` (in GitHub Actions, the secret or the `ctunnel_link` box); `off` turns it off.
 
-1. On the Iran server, create a tunnel in C-Tunnel with a **Reverse layer-4** method (`tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `atlas`, `helios`, …). Give the address of this app's outgoing connection as the Kharej IP.
+1. On the Iran server, create a tunnel in C-Tunnel with a **Reverse layer-4** method (`tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `atlas`, `helios`, …). The Kharej IP it asks for is not checked for a single-path tunnel (the token authenticates), so the app's address may change; do not use multi-IP (multipath).
 2. Forward ports to the ports of your inbounds here, using different Iran ports than BackPack does.
 3. Put the `ctunnel://…` link it prints in `CTUNNEL_LINK` and deploy. The `[ctunnel]` lines of the log show the result.
 

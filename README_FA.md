@@ -719,7 +719,7 @@ fly machine list                                     # باید دقیقاً ی�
 
 [C-Tunnel](https://github.com/CIAUB/C-Tunnel) (با لایسنس AGPL-3.0) به‌عنوان تونل دوم به سرور ایران، کنار BackPack اجرا می‌شود. متغیر `CTUNNEL_LINK` را بگذار (در GitHub Actions: secret با همین نام یا کادر `ctunnel_link`). مقدار `off` آن را خاموش می‌کند.
 
-1. روی سرور ایران در C-Tunnel یک تونل با روش **Reverse لایه ۴** بساز (`tcp`، `tcpmux`، `ws`، `wsmux`، `wss`، `wssmux`، `udp`، `atlas`، `helios` و…). به‌جای IP خارج، آدرس خروجی همین اپ را بده.
+1. روی سرور ایران در C-Tunnel یک تونل با روش **Reverse لایه ۴** بساز (`tcp`، `tcpmux`، `ws`، `wsmux`، `wss`، `wssmux`، `udp`، `atlas`، `helios` و…). IP خارجی که می‌پرسد در تونل تک‌مسیره چک نمی‌شود (احراز با توکن است)، پس عوض شدن آدرس اپ مشکلی ندارد؛ چند IP (multipath) را روشن نکن.
 2. پورت‌ها را به پورت inboundهای اینجا هدایت کن؛ پورت‌های سمت ایران باید با پورت‌های BackPack فرق داشته باشند.
 3. لینک `ctunnel://…` را در `CTUNNEL_LINK` بگذار و دیپلوی کن. نتیجه در خط‌های `[ctunnel]` لاگ است.
 
