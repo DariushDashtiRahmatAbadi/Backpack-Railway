@@ -17,4 +17,4 @@ if ! out=$(EZTUNNEL_CODE="$code" /usr/local/bin/ez-config "$config" 2>&1); then
 fi
 printf '%s\n' "$out" | sed 's/^/[eztunnel] /'
 unset EZTUNNEL_CODE
-exec /usr/local/bin/eztunnel --config "$config" > >(sed -u 's/^/[eztunnel] /') 2>&1
+exec /usr/local/bin/eztunnel --config "$config"
