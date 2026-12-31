@@ -7,8 +7,13 @@ Foreign server:  bprw agent          (the link comes from the BPRW_LINK variable
 The foreign side dials the Iran server over TLS (certificate pinned in the link) and only does
 what the Iran server asks: start or stop one of the known cores with a given configuration.
 """
-import argparse, base64, hashlib, hmac, json, os, platform, queue, re, secrets, shutil, socket, ssl
-import statistics, subprocess, sys, tarfile, tempfile, threading, time, urllib.request
+try:
+    import termios, tty
+except ImportError:
+    termios = None
+import select as select_io
+import argparse, base64, hashlib, hmac, ipaddress, json, os, platform, queue, re, secrets, shutil, socket
+import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, urllib.request
 
 ROOT = os.geteuid() == 0
 BIN_DIR = os.environ.get("BPRW_BIN", "")
@@ -52,11 +57,15 @@ def load(name):
         return None
 
 
-def binary(core):
+def has_binary(core):
     for p in (os.path.join(BIN_DIR, core) if BIN_DIR else "", os.path.join(data_dir(), "bin", core), shutil.which(core)):
         if p and os.access(p, os.X_OK):
             return p
-    die(f"{core} is not installed: run 'bprw install' first")
+    return None
+
+
+def binary(core):
+    return has_binary(core) or die(f"{core} is not installed: run 'bprw install' first")
 
 
 # --- cores -------------------------------------------------------------------------------------
@@ -228,10 +237,45 @@ class Controller:
         return ch
 
 
-def config():
-    cfg = load("iran.json")
-    if not cfg:
-        die("run 'bprw link --host <public IP of this server>' first")
+def public(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+        return a.version == 4 and a.is_global
+    except ValueError:
+        return False
+
+
+def detect_ip():
+    """This server's public IPv4: the address of the default route, else what outside services see."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("1.1.1.1", 53))   # picks a route, sends nothing
+            ip = sock.getsockname()[0]
+        if public(ip):
+            return ip
+    except OSError:
+        pass
+    for url in ("https://api.ipify.org", "https://ifconfig.me/ip", "https://icanhazip.com"):
+        try:
+            with urllib.request.urlopen(url, timeout=5) as r:
+                ip = r.read(64).decode().strip()
+            if public(ip):
+                return ip
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def config(host=None, port=None, tunnel_port=None):
+    """The settings of this Iran server, made on first use."""
+    cfg = load("iran.json") or {"token": secrets.token_urlsafe(24), "port": 8880, "tunnel_port": 8881}
+    before = dict(cfg)
+    cfg["host"] = host or cfg.get("host") or detect_ip() or die(
+        "could not find this server's public IP: run 'bprw link --host <IP>'")
+    cfg["port"] = port or cfg["port"]
+    cfg["tunnel_port"] = tunnel_port or cfg["tunnel_port"]
+    if cfg != before or not os.path.exists(os.path.join(data_dir(), "iran.json")):
+        save("iran.json", cfg)
     return cfg
 
 
@@ -642,49 +686,275 @@ def cmd_install(_):
 
 
 def cmd_link(args):
-    cfg = load("iran.json") or {"token": secrets.token_urlsafe(24), "port": 8880, "tunnel_port": 8881}
-    cfg["host"] = args.host or cfg.get("host") or die("give --host <public IP of this server>")
-    cfg["port"] = args.port or cfg["port"]
-    cfg["tunnel_port"] = args.tunnel_port or cfg["tunnel_port"]
-    save("iran.json", cfg)
+    manual = (load("iran.json") or {}).get("manual")
+    host = args.host or (None if manual else detect_ip())   # the address may have changed
+    cfg = config(host, args.port, args.tunnel_port)
+    if args.host:
+        save("iran.json", {**cfg, "manual": True})
+    say(f"This server: {cfg['host']}\n")
     say("BPRW_LINK=" + make_link(cfg))
     say(f"\nOpen TCP {cfg['port']} and TCP+UDP {cfg['tunnel_port']} on this server's firewall.")
 
 
-def menu():
-    def ask(q, default=""):
-        return input(f"{q}{f' [{default}]' if default else ''}: ").strip() or default
+# --- the menu ------------------------------------------------------------------------------------
+def read_key(fd):
+    ch = os.read(fd, 1)
+    if ch == b"\x1b":   # an arrow sends ESC [ A; a lone ESC means back
+        while select_io.select([fd], [], [], 0.05)[0] and len(ch) < 3:
+            ch += os.read(fd, 1)
+    return {b"\x1b[A": "up", b"\x1bOA": "up", b"k": "up", b"\x1b[B": "down", b"\x1bOB": "down", b"j": "down",
+            b" ": "space", b"\r": "enter", b"\n": "enter", b"\x1b": "back", b"q": "back", b"0": "back",
+            b"\x03": "quit", b"\x04": "quit", b"": "quit", b"a": "all"}.get(ch, ch.decode(errors="ignore"))
 
-    while True:
-        say("\n  1) Install cores\n  2) Show the link for the foreign server\n  3) Test all tunnels\n"
-            "  4) Test chosen tunnels\n  5) Build the tunnel\n  6) Last results\n  0) Exit")
-        choice = ask("Choose")
-        try:
-            if choice == "0":
+
+def choose(title, items, multi=False):
+    """items: [(value, label)], a value of None is a heading. Returns a value (a list when
+    multi), or None for back. Arrows or j/k move, space marks, enter confirms."""
+    values = [v for v, _ in items if v is not None]
+    if not (termios and sys.stdin.isatty() and sys.stdout.isatty()):
+        return choose_plain(title, items, values, multi)
+    at, marked, drawn = 0, set(), 0
+    help_line = ("space mark | a all | enter start | q back" if multi else "arrows move | enter select | q back")
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        attrs = termios.tcgetattr(fd)
+        attrs[3] &= ~termios.ISIG   # Ctrl-C arrives as a key, so the screen is restored
+        termios.tcsetattr(fd, termios.TCSADRAIN, attrs)
+        sys.stdout.write("\x1b[?25l")
+        while True:
+            lines, row = [], 0
+            for value, label in items:
+                if value is None:
+                    lines.append(f"  \x1b[1m{label}\x1b[0m")
+                    continue
+                box = ("[x] " if value in marked else "[ ] ") if multi else ""
+                if value == values[at]:
+                    row = len(lines)
+                    lines.append(f"\x1b[36m> {box}{label}\x1b[0m")
+                else:
+                    lines.append(f"  {box}{label}")
+            size = shutil.get_terminal_size()
+            height = max(3, size.lines - 4)
+            top = max(0, min(row - height // 2, len(lines) - height))
+            frame = [f"\x1b[1m{title}\x1b[0m"] + lines[top:top + height] + [f"\x1b[2m{help_line}\x1b[0m"]
+            if drawn:
+                sys.stdout.write(f"\x1b[{drawn}F")
+            sys.stdout.write("\x1b[J\x1b[?7l" + "\n".join(frame) + "\n\x1b[?7h")
+            sys.stdout.flush()
+            drawn = len(frame)
+            key = read_key(fd)
+            if key in ("up", "down"):
+                at = (at + (1 if key == "down" else -1)) % len(values)
+            elif key == "space" and multi:
+                marked ^= {values[at]}
+            elif key == "all" and multi:
+                marked = set() if len(marked) == len(values) else set(values)
+            elif key == "enter":
+                if not multi:
+                    return values[at]
+                return [v for v in values if v in marked] or [values[at]]
+            elif key == "back":
+                return None
+            elif key == "quit":
+                raise KeyboardInterrupt
+            elif not multi and key.isdigit() and int(key) <= len(values):
+                return values[int(key) - 1]
+    finally:
+        sys.stdout.write("\x1b[?25h")
+        sys.stdout.flush()
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def choose_plain(title, items, values, multi):
+    say("\n" + title)
+    for value, label in items:
+        say(f"  {label}" if value is None else f"{values.index(value) + 1:>3}) {label}")
+    text = input("Numbers, e.g. 1,3 (0 back): " if multi else "Number (0 back): ").strip()
+    if text in ("", "0"):
+        return None
+    try:
+        picked = [values[int(n) - 1] for n in text.split(",") if int(n) > 0]
+    except (ValueError, IndexError):
+        say("error: bad input")
+        return choose_plain(title, items, values, multi)
+    return (picked if multi else picked[0]) if picked else None
+
+
+def ask(question, default=""):
+    return input(f"{question}{f' [{default}]' if default else ''} (0 back): ").strip() or default
+
+
+FAMILIES = [   # how the build branches: core -> family -> method
+    ("backpack", [("TCP", ["tcp", "tcpmux", "stealth"]), ("WebSocket", ["ws", "wss", "wsmux", "wssmux"]),
+                  ("UDP-based", ["kcp", "quic"])]),
+    ("eztunnel", [("TCP", ["tcp", "tcp-plain"]), ("WebSocket / HTTP", ["ws", "http"]), ("UDP-based", ["kcp"])]),
+]
+NAMES = {"backpack": "BackPack", "eztunnel": "EZTunnel"}
+
+
+def result_note(spec, results):
+    r = results.get(spec)
+    if not r:
+        return "not tested"
+    return f"OK  {r['ms']} ms  {r['down']}/{r['up']} Mbit" if r["ok"] else "FAILED in last test"
+
+
+def ensure_cores(cores):
+    if any(not has_binary(c) for c in cores):
+        say("Installing the cores first...")
+        cmd_install(None)
+
+
+def ensure_host():
+    """Asks for the address only when it cannot be found."""
+    if (load("iran.json") or {}).get("host"):
+        return True
+    ip = detect_ip()
+    if not ip:
+        ip = ask("Could not detect the public IP. Enter it")
+        if ip in ("", "0"):
+            return False
+    config(ip)
+    say(f"This server: {ip}")
+    return True
+
+
+def test_menu():
+    results = {r["spec"]: r for r in load("results.json") or []}
+    how = choose("Connection test", [("all", f"All {len(ALL)} tunnels"), ("some", "Choose tunnels")])
+    if how is None:
+        return
+    only = None
+    if how == "some":
+        items = []
+        for core, families in FAMILIES:
+            items.append((None, NAMES[core]))
+            items += [(f"{core}/{m}", f"{core + '/' + m:<20}{result_note(f'{core}/{m}', results)}")
+                      for _, methods in families for m in methods]
+        picked = choose("Mark the tunnels to test", items, multi=True)
+        if not picked:
+            return
+        only = ",".join(picked)
+    ensure_cores({s.split("/")[0] for s in select(only)})
+    cmd_test(argparse.Namespace(only=only, size=4))
+
+
+def build_menu():
+    """Core -> family -> method -> ports -> confirm; q or 0 goes one branch back."""
+    results = load("results.json") or []
+    by_spec = {r["spec"]: r for r in results}
+    top = best(results)
+    step, core, family, spec, ports, port = 0, None, None, None, None, None
+    while step >= 0:
+        if step == 0:
+            items = [(c, NAMES[c]) for c, _ in FAMILIES]
+            if top:
+                items.insert(0, ("best", f"Best of the last test: {top}"))
+            core = choose("Build tunnel > core", items)
+            if core == "best":
+                spec, step = top, 3
+            else:
+                step = 1 if core else -1
+        elif step == 1:
+            family = choose(f"Build tunnel > {NAMES[core]} > transport",
+                            [(name, f"{name:<20}{', '.join(ms)}") for name, ms in dict(FAMILIES)[core]])
+            step = 2 if family else 0
+        elif step == 2:
+            method = choose(f"Build tunnel > {NAMES[core]} > {family} > method",
+                            [(m, f"{m:<12}{result_note(f'{core}/{m}', by_spec)}")
+                             for m in dict(dict(FAMILIES)[core])[family]])
+            spec = f"{core}/{method}"
+            step = 3 if method else 1
+        elif step == 3:
+            say(f"\nTunnel: {spec}")
+            ports = ask("Ports to forward, e.g. 443,8443=2053")
+            if ports in ("", "0"):
+                step = 0
+                continue
+            port = ask("Tunnel port between the two servers", str(config()["tunnel_port"]))
+            if port == "0":
+                continue
+            try:
+                parse_ports(ports)
+                assert 0 < int(port) < 65536
+                step = 4
+            except SystemExit as e:
+                say(str(e))
+            except (ValueError, AssertionError):
+                say("error: bad port")
+        else:
+            if choose(f"Build {spec}, forward {ports}, tunnel port {port}?",
+                      [(True, "Yes, build it"), (False, "No, change the ports")]):
+                ensure_cores({spec.split("/")[0]})
+                config(tunnel_port=int(port))
+                cmd_apply(argparse.Namespace(spec=spec, ports=ports))
                 return
-            if choice == "1":
-                cmd_install(None)
-            elif choice == "2":
-                old = load("iran.json") or {}
-                cmd_link(argparse.Namespace(host=ask("Public IP of this server", old.get("host", "")), port=None, tunnel_port=None))
-            elif choice in ("3", "4"):
-                only = None
-                if choice == "4":
-                    for i, s in enumerate(ALL, 1):
-                        say(f"{i:>3}) {s}")
-                    only = ",".join(ALL[int(n) - 1] for n in ask("Numbers, e.g. 1,3,11").split(",") if 0 < int(n) <= len(ALL))
-                    if not only:
-                        continue
-                cmd_test(argparse.Namespace(only=only, size=4))
-            elif choice == "5":
-                results = load("results.json") or []
-                table(results)
-                pick = ask("Number from the table, core/method, or 'best'", "best")
-                if pick.isdigit() and 0 < int(pick) <= len(results):
-                    pick = results[int(pick) - 1]["spec"]
-                cmd_apply(argparse.Namespace(spec=pick, ports=ask("Ports to forward, e.g. 443,8443=2053")))
-            elif choice == "6":
+            step = 3
+
+
+def manage_menu():
+    while True:
+        active = load("active.json")
+        if not active:
+            say("\nNo tunnel is built yet.")
+            return
+        state = "running" if service("is-active") else "not running as a service"
+        ports = ",".join(f"{a.rsplit(':', 1)[1]}={b}" for a, b in active["maps"])
+        what = choose(f"Manage > {active['spec']} ({state})  {ports}",
+                      [("logs", "Show logs"), ("restart", "Restart"), ("remove", "Remove the tunnel")])
+        if what is None:
+            return
+        if what == "logs":
+            if has_systemd():
+                subprocess.run(["journalctl", "-u", "bprw", "-n", "30", "--no-pager"])
+            else:
+                say("No systemd here: the logs are where 'bprw serve' runs.")
+        elif what == "restart":
+            say("Restarted." if service("restart") else "No service: run 'bprw serve' again.")
+        elif choose("Remove the tunnel?", [(False, "No"), (True, "Yes, remove it")]):
+            if has_systemd():
+                subprocess.run(["systemctl", "disable", "--now", "bprw"], capture_output=True)
+                try:
+                    os.remove("/etc/systemd/system/bprw.service")
+                except FileNotFoundError:
+                    pass
+                subprocess.run(["systemctl", "daemon-reload"], capture_output=True)
+            os.remove(os.path.join(data_dir(), "active.json"))
+            say("Removed. On the foreign server, delete BPRW_LINK if you no longer use bprw.")
+            return
+
+
+def menu():
+    last = None
+    while True:
+        say()
+        if not (load("iran.json") or {}).get("host"):
+            found = last = last or detect_ip()
+            if found:
+                config(found)
+        choice = choose(f"Backpack-Railway | this server: {(load('iran.json') or {}).get('host') or last or 'detecting on first use'}", [
+            (None, "Tunnels"), ("test", "Connection test"), ("build", "Build tunnel"), ("manage", "Manage"),
+            (None, "Setup"), ("link", "Link for the foreign server"), ("results", "Last test results"),
+            ("install", "Install / update cores")])
+        try:
+            if choice is None:
+                return
+            if choice in ("test", "build", "link") and not ensure_host():
+                continue
+            if choice == "test":
+                test_menu()
+            elif choice == "build":
+                build_menu()
+            elif choice == "manage":
+                manage_menu()
+            elif choice == "link":
+                cmd_link(argparse.Namespace(host=None, port=None, tunnel_port=None))
+            elif choice == "results":
                 table(load("results.json") or [])
+            elif choice == "install":
+                cmd_install(None)
         except SystemExit as e:
             say(str(e))
         except (ValueError, IndexError):

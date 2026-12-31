@@ -505,12 +505,12 @@ sudo python3 bprw install
 sudo bprw
 ```
 
-منو: `1` نصب هسته‌ها، `2` ساخت لینک، `3` تست همه، `4` تست انتخابی، `5` ساخت تونل دائمی.
+منو: تست (همه یا انتخابی با space)، ساخت مرحله‌ای تونل (هسته ← نوع ← متد ← پورت‌ها) و مدیریت. حرکت با فلش، انتخاب با Enter، برگشت با q. آی‌پی سرور خودکار پیدا می‌شود.
 
 بدون منو:
 
 ```bash
-sudo bprw link --host <IP سرور ایران>
+sudo bprw link                         # اگر آی‌پی اشتباه بود: --host <IP>
 sudo bprw test                         # همه
 sudo bprw test --only eztunnel,backpack/wsmux
 sudo bprw apply best --ports 443,8443=2053

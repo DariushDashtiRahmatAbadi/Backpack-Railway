@@ -444,12 +444,12 @@ On the Iran server (Python 3.8+ and openssl):
 ```bash
 curl -fsSLo bprw https://raw.githubusercontent.com/DariushDashtiRahmatAbadi/Backpack-Railway/main/cli/bprw.py
 sudo python3 bprw install
-sudo bprw link --host <Iran server IP>    # put the link in BPRW_LINK on the foreign server
+sudo bprw link                            # put the link in BPRW_LINK on the foreign server
 sudo bprw test                            # or: --only eztunnel,backpack/wsmux
 sudo bprw apply best --ports 443,8443=2053
 ```
 
-`sudo bprw` alone opens a menu with the same actions.
+`sudo bprw` alone opens a menu (arrows, space to mark tests, Enter, q to go back) with a step-by-step tunnel builder. The public IP is detected automatically.
 
 - The link is a secret.
 - Open TCP 8880 and TCP/UDP 8881 on the Iran server, plus the ports you forward.
