@@ -107,7 +107,7 @@ on:
         type: string
         required: false
       slipgate_options:
-        description: "SlipGate extras, space separated: user=ali disable=soar-direct,naive naive_domain=n.x.com"
+        description: "SlipGate extras, space separated: user=ali disable=soar-direct,naive naive_domain=n.x.com masterdns=no masterdns_domain= masterdns_encryption=5"
         type: string
         required: false
   push:
@@ -152,13 +152,17 @@ jobs:
                   user) echo "OPT_USER=$value" ;;
                   disable) echo "OPT_DISABLE=$value" ;;
                   naive_domain) echo "OPT_NAIVE_DOMAIN=$value" ;;
-                  *) echo "Unknown option: ${item%%=*} (use user, disable, naive_domain)" >&2; exit 1 ;;
+                  masterdns) echo "OPT_MASTERDNS=$value" ;;
+                  masterdns_domain) echo "OPT_MASTERDNS_DOMAIN=$value" ;;
+                  masterdns_encryption) echo "OPT_MASTERDNS_ENCRYPTION=$value" ;;
+                  *) echo "Unknown option: ${item%%=*} (use user, disable, naive_domain, masterdns, masterdns_domain, masterdns_encryption)" >&2; exit 1 ;;
               esac >> "$GITHUB_ENV"
           done
 
       - name: Deploy
         run: |
           export SLIPGATE_USER="${OPT_USER:-$SLIPGATE_USER}" SLIPGATE_DISABLE="${OPT_DISABLE:-$SLIPGATE_DISABLE}" SLIPGATE_NAIVE_DOMAIN="${OPT_NAIVE_DOMAIN:-$SLIPGATE_NAIVE_DOMAIN}"
+          export MASTERDNS="${OPT_MASTERDNS:-$MASTERDNS}" MASTERDNS_DOMAIN="${OPT_MASTERDNS_DOMAIN:-$MASTERDNS_DOMAIN}" MASTERDNS_ENCRYPTION="${OPT_MASTERDNS_ENCRYPTION:-$MASTERDNS_ENCRYPTION}"
           bash deploy/fly-deploy.sh
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
@@ -188,3 +192,7 @@ jobs:
           SLIPGATE_USER: ${{ vars.SLIPGATE_USER }}
           SLIPGATE_DISABLE: ${{ vars.SLIPGATE_DISABLE }}
           SLIPGATE_NAIVE_DOMAIN: ${{ vars.SLIPGATE_NAIVE_DOMAIN }}
+          MASTERDNS: ${{ vars.MASTERDNS }}
+          MASTERDNS_DOMAIN: ${{ vars.MASTERDNS_DOMAIN }}
+          MASTERDNS_ENCRYPTION: ${{ vars.MASTERDNS_ENCRYPTION }}
+          MASTERDNS_CONFIG: ${{ secrets.MASTERDNS_CONFIG || vars.MASTERDNS_CONFIG }}

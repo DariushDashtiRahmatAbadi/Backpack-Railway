@@ -15,6 +15,18 @@ RUN set -eux; \
     done; \
     cp -L "/lib/$M/$LD" "/out$LD_DIR/$LD"
 
+# MasterDnsVPN (MIT), part of the SlipGate tunnels: only its server, built from the pinned release.
+# https://github.com/masterking32/MasterDnsVPN The commit is checked, go.sum checks the modules.
+FROM golang:1.25-alpine AS masterdns
+ARG MASTERDNS_VERSION=v2026.11.18.210322-7198b45
+ARG MASTERDNS_COMMIT=7198b45b86c7def2e226e41bcca3eca8ca2ea502
+RUN set -eux; \
+    apk add --no-cache git; \
+    git clone --depth 1 --branch "$MASTERDNS_VERSION" https://github.com/masterking32/MasterDnsVPN /src; \
+    cd /src; \
+    [ "$(git rev-parse HEAD)" = "$MASTERDNS_COMMIT" ]; \
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /masterdnsvpn-server ./cmd/server
+
 # SlipGate (optional, Fly.io only: its DNS tunnels need UDP 53). https://github.com/anonvector/slipgate
 # (AGPL-3.0). Its programs need a Debian userland (slipstream-server: glibc and OpenSSL 3), so it is
 # built as one here and runs chrooted in /opt/slipgate, in the same container and app as BackPack.
@@ -46,6 +58,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt /etc/ssh/ssh_host_* \
               /usr/share/doc/* /usr/share/man/* /usr/share/info/* /usr/share/locale/*
 
+COPY --from=masterdns /masterdnsvpn-server /usr/local/bin/masterdnsvpn-server
+COPY --from=masterdns /src/server_config.toml.simple /usr/local/share/slipgate/masterdns-server.toml
+COPY --from=masterdns /src/client_config.toml.simple /usr/local/share/slipgate/masterdns-client.toml
+COPY slipgate/masterdns.sh /usr/local/share/slipgate/masterdns.sh
 COPY slipgate/entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh
 
@@ -211,6 +227,7 @@ RUN set -eux; \
 COPY --from=slipgate / /opt/slipgate
 COPY slipgate/start.sh /usr/local/bin/slipgate-start.sh
 COPY --chmod=0755 slipgate/links.sh /usr/local/bin/slipgate-links
+COPY --chmod=0755 slipgate/masterdns-info.sh /usr/local/bin/masterdns-info
 COPY slipgate/panel-slipgate.conf /usr/local/share/backpack-railway/
 COPY --from=goose /goose-server /usr/local/bin/goose-server
 COPY --from=goose /src/apps_script/Code.gs /usr/local/share/backpack-railway/goose-Code.gs
