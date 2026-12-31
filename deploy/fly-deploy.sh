@@ -33,6 +33,8 @@
 #                     billed monthly; the panel moves to port 8443), no removes them. Empty keeps.
 #   SLIPGATE_DOMAIN, SLIPGATE_USER, SLIPGATE_PASSWORD, SLIPGATE_DISABLE, SLIPGATE_NAIVE_DOMAIN
 #                     optional, see slipgate/README.md. The app keeps the values.
+#   MASTERDNS, MASTERDNS_DOMAIN, MASTERDNS_ENCRYPTION, MASTERDNS_CONFIG
+#                     optional: MasterDnsVPN, part of SlipGate (on unless MASTERDNS=no).
 #   GOOSE             optional: yes runs the GooseRelayVPN server on port 9443, no removes it.
 #                     Empty keeps. The key is generated and printed in the logs.
 #   CTUNNEL_LINK      optional: a ctunnel://... link of a Reverse layer-4 method (C-Tunnel next to
@@ -143,6 +145,7 @@ if [ "$SG" = yes ]; then
     say "SlipGate: on (memory ${VM_MEMORY} MB)"
 else
     SLIPGATE_DOMAIN="" SLIPGATE_USER="" SLIPGATE_PASSWORD="" SLIPGATE_DISABLE="" SLIPGATE_NAIVE_DOMAIN=""
+    MASTERDNS="" MASTERDNS_DOMAIN="" MASTERDNS_ENCRYPTION="" MASTERDNS_CONFIG=""
     if [ "$had_domain" = yes ]; then
         say "SlipGate: turning it off"
         "$FLY" secrets unset --stage --app "$APP" SLIPGATE_DOMAIN >/dev/null
@@ -208,7 +211,8 @@ set_names=()   # only these are printed: a value may hold a private key
 for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE \
             XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT \
             REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP \
-            SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN GOOSE; do
+            SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN GOOSE \
+            MASTERDNS MASTERDNS_DOMAIN MASTERDNS_ENCRYPTION MASTERDNS_CONFIG; do
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); set_names+=("$name"); fi
 done
 if [ "${#secrets[@]}" -gt 0 ]; then
@@ -365,6 +369,7 @@ for i in json.load(sys.stdin) or []:
     dom=${SLIPGATE_DOMAIN:-<your SlipGate domain>}
     say "  SlipGate DNS records:   A ns.$dom -> $ip   |   A ${SLIPGATE_NAIVE_DOMAIN:-$dom} -> $ip"
     say "                          NS t ts s ss v vs r rs .$dom -> ns.$dom"
+    say "                          NS ${MASTERDNS_DOMAIN:-m.$dom} -> ns.$dom   (MasterDnsVPN; client file: masterdns-info)"
     say "  SlipGate client configs: fly logs -a $APP  (lines after '[slipgate] Client configs'),"
     say "                          or all at once: fly ssh console -a $APP -C slipgate-links"
 fi

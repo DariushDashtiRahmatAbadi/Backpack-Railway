@@ -623,7 +623,7 @@ fly tokens create org -o personal -x 8760h
 | `slipgate` | `yes`، `no` یا `default` | وضعیت قبلی app |
 | `slipgate_domain` | دامنهٔ SlipGate | مقدار قبلی |
 | `slipgate_password` | رمز SlipGate | Secret یا خودکار |
-| `slipgate_options` | `user=` `disable=` `naive_domain=` | خالی |
+| `slipgate_options` | `user=` `disable=` `naive_domain=` `masterdns=` `masterdns_domain=` `masterdns_encryption=` | خالی |
 | `goose` | [GooseRelayVPN](#goose): `yes`، `no` یا `default` | وضعیت قبلی app |
 
 - مقدارهای محرمانه در لاگ پنهان می‌شوند، ولی Secrets امن‌تر است. لاگ Actions در Fork عمومی را همه می‌بینند.
@@ -742,7 +742,7 @@ fly machine list                                     # باید دقیقاً ی�
 
 <a id="slipgate"></a>
 
-## SlipGate (۱۰ تونل، در همان app)
+## SlipGate (۱۰ تونل و MasterDnsVPN، در همان app)
 
 [SlipGate](https://github.com/anonvector/slipgate) داخل **همان app و همان ماشین Fly.io** اجرا می‌شود، ولی اتصال‌هایش کاملاً جداست و از تونل BackPack و سرور ایران رد نمی‌شود. کاربر با اپ **SlipNet** وصل می‌شود.
 
@@ -753,6 +753,8 @@ fly machine list                                     # باید دقیقاً ی�
 | `vaydns-socks` / `vaydns-ssh` | `v.` / `vs.` | DNS |
 | `soar-direct` / `soar-ssh` | `r.` / `rs.` | DNS |
 | `naive-socks` / `naive-ssh` | خود دامنه | HTTPS روی 443 |
+
+[MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN) (MIT) هم جزو همین بخش است، پشت همان روتر DNS و روی زیردامنهٔ `m`. کلاینت خودش را دارد (نه SlipNet). جزئیات و متغیرها: [`slipgate/README.md`](slipgate/README.md#masterdns)
 
 ### نیازها
 
@@ -803,7 +805,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 
 - `soar-direct` رمز ندارد: هر کس دامنه و کلید عمومی آن را داشته باشد می‌تواند استفاده کند (فقط پورت‌های 53، 80، 443). اگر لازمش نداری `disable=soar-direct` بده.
 - کاربران SlipGate به پنل‌ها و سرویس‌های محلی ماشین دسترسی ندارند. اگر فایروال ساخته نشود، SlipGate روشن نمی‌شود.
-- شبکهٔ خصوصی سازمان Fly بسته نیست، پس لینک را فقط به افراد مطمئن بده.
+- شبکهٔ خصوصی سازمان Fly هم بسته است، پس لینک را فقط به افراد مطمئن بده.
 
 راهنمای کامل (تنظیمات، عیب‌یابی، جزئیات فنی): [`slipgate/README.md`](slipgate/README.md)
 

@@ -1,6 +1,6 @@
 <div dir="rtl">
 
-# SlipGate روی Fly.io
+# SlipGate و MasterDnsVPN روی Fly.io
 
 هر ۱۰ تونل [SlipGate](https://github.com/anonvector/slipgate)، داخل **همان app** و همان ماشین BackPack روی Fly.io، ولی با **اتصال‌های کاملاً جدا**. تونل‌های SlipGate از تونل BackPack و سرور ایران رد نمی‌شوند.
 
@@ -31,6 +31,7 @@ NaiveProxy:   SlipNet ------------> <IPv4>:443/tcp -> Caddy (Fly.io)    -> Inter
 - [چه چیزی لازم است](#نیازها)
 - [نصب](#نصب)
 - [رکوردهای DNS](#dns)
+- [MasterDnsVPN](#masterdns)
 - [اتصال کاربر](#کلاینت)
 - [متغیرها](#متغیرها)
 - [هزینه](#هزینه)
@@ -61,7 +62,7 @@ NaiveProxy:   SlipNet ------------> <IPv4>:443/tcp -> Caddy (Fly.io)    -> Inter
 | `slipgate` | `yes`. ‏`default` یعنی همان وضعیت قبلی app، و `no` یعنی حذف تونل‌های SlipGate |
 | `slipgate_domain` | دامنهٔ خودتان، مثلاً `mydomain.com`. بار اول اگر خالی باشد `example.com` (فقط تست) |
 | `slipgate_password` | اختیاری. خالی = Secret `SLIPGATE_PASSWORD`، وگرنه خودکار |
-| `slipgate_options` | اختیاری: `user=ali disable=soar-direct,naive naive_domain=n.mydomain.com` |
+| `slipgate_options` | اختیاری: `user=ali disable=soar-direct,naive naive_domain=n.mydomain.com masterdns=no` |
 
 مقدارها روی app ذخیره می‌شوند و دیپلوی‌های بعدی نگهشان می‌دارند.
 
@@ -92,6 +93,7 @@ NaiveProxy:   SlipNet ------------> <IPv4>:443/tcp -> Caddy (Fly.io)    -> Inter
 | `NS` | `vs` | `ns.mydomain.com` |
 | `NS` | `r` | `ns.mydomain.com` |
 | `NS` | `rs` | `ns.mydomain.com` |
+| `NS` | `m` (MasterDnsVPN) | `ns.mydomain.com` |
 | `A` | `@` (خود دامنه) | IPv4 اختصاصی اپ (برای NaiveProxy) |
 
 در Cloudflare رکوردهای `A` باید **DNS only** باشند (ابر خاکستری). اگر خود دامنه سایت دارد، `naive_domain` را مثلاً `n.mydomain.com` بگذارید و رکورد `A` را برای آن بسازید. گواهی NaiveProxy خودکار گرفته می‌شود، بعد از اینکه رکورد `A` به اپ اشاره کند.
@@ -125,6 +127,31 @@ fly ssh console -a backpack-<github-username> -C slipgate-links
 **لینک رمز دارد.** آن را فقط به کاربران خودتان بدهید.
 
 **دربارهٔ `soar-direct`:** این تونل در خود SlipGate رمز ندارد. هر کسی که دامنه و کلید عمومی آن را داشته باشد می‌تواند از آن استفاده کند (فقط پورت‌های 53، 80 و 443؛ پورت 53 برای DNS اپ SlipNet لازم است). اگر لازمش ندارید، در `disable` بنویسید `soar-direct`.
+
+<a id="masterdns"></a>
+
+## MasterDnsVPN
+
+[MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN) پشت همان روتر DNS اجرا می‌شود و به‌طور پیش‌فرض روشن است. فایل کلاینت (کلید دارد):
+
+</div>
+
+```bash
+fly ssh console -a backpack-<github-username> -C masterdns-info
+```
+
+<div dir="rtl">
+
+خروجی را با نام `client_config.toml` ذخیره کنید و لیست resolverها را در `client_resolvers.txt` کنارش بگذارید. پروکسی SOCKS روی `127.0.0.1:18000` باز می‌شود.
+
+| متغیر | پیش‌فرض | توضیح |
+|---|---|---|
+| `MASTERDNS` | `yes` | با `no` خاموش می‌شود |
+| `MASTERDNS_DOMAIN` | `m.<domain>` | زیردامنه |
+| `MASTERDNS_ENCRYPTION` | `2` | ‏2 = ChaCha20؛ 3 و 4 و 5 = AES-GCM |
+| `MASTERDNS_CONFIG` | هیچ | کل `server_config.toml` خودتان یا فقط خط‌های `KEY = value`؛ `none` یعنی پیش‌فرض |
+
+این‌ها Variable مخزن هستند (`MASTERDNS_CONFIG` می‌تواند Secret باشد). اندازهٔ جواب‌های DNS ثابت است و تغییر نمی‌کند.
 
 <a id="متغیرها"></a>
 
@@ -183,7 +210,7 @@ SlipGate کنار BackPack و پنل، داخل همان کانتینر و در 
 | `slipgate socks` | `127.0.0.1:51080` | |
 | `sshd` | `127.0.0.2:22` | |
 
-فایروال داخل ماشین اجازه نمی‌دهد کاربران SlipGate به پنل‌ها و سرویس‌های محلی وصل شوند. شبکهٔ خصوصی سازمان Fly بسته نیست، پس رمز را فقط به افراد مطمئن بدهید.
+فایروال داخل ماشین اجازه نمی‌دهد کاربران SlipGate به پنل‌ها و سرویس‌های محلی وصل شوند. شبکهٔ خصوصی سازمان Fly هم برای کاربران تونل بسته است.
 
 ## لایسنس و اعتبار
 

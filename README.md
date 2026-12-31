@@ -559,7 +559,7 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 | `slipgate` | `yes`, `no` or `default` | what the app has |
 | `slipgate_domain` | SlipGate domain | the earlier value |
 | `slipgate_password` | SlipGate password | secret, else generated |
-| `slipgate_options` | `user=` `disable=` `naive_domain=` | empty |
+| `slipgate_options` | `user=` `disable=` `naive_domain=` `masterdns=` `masterdns_domain=` `masterdns_encryption=` | empty |
 | `goose` | [GooseRelayVPN](#goose): `yes`, `no` or `default` | what the app has |
 
 - Secret values are masked in the log, but repository Secrets are safer. The Actions logs of a public fork are public.
@@ -665,7 +665,7 @@ The container dials the Iran server, so it needs no public port here. The code h
 
 <a id="slipgate"></a>
 
-## SlipGate (ten tunnels, same app)
+## SlipGate (ten tunnels and MasterDnsVPN, same app)
 
 [SlipGate](https://github.com/anonvector/slipgate) runs in the **same Fly.io app and machine** as this project, with completely separate connections: it does not go through the BackPack tunnel or the Iran server. Users connect with the **SlipNet** app.
 
@@ -676,6 +676,9 @@ The container dials the Iran server, so it needs no public port here. The code h
 | `vaydns-socks` / `vaydns-ssh` | `v.` / `vs.` | DNS |
 | `soar-direct` / `soar-ssh` | `r.` / `rs.` | DNS |
 | `naive-socks` / `naive-ssh` | the domain itself | HTTPS on 443 |
+| MasterDnsVPN | `m.` | DNS |
+
+[MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN) (MIT) is part of SlipGate here, behind the same DNS router, and has its own client (not SlipNet). `MASTERDNS=no` turns it off. Get its client file (it holds the key) with `fly ssh console -a <app> -C masterdns-info`, save it as `client_config.toml`, and put your resolvers in `client_resolvers.txt` next to it; it opens a SOCKS proxy on `127.0.0.1:18000`.
 
 ### Requirements
 
@@ -693,7 +696,7 @@ The container dials the Iran server, so it needs no public port here. The code h
 |---|---|---|
 | `A` | `ns` | the dedicated IPv4 |
 | `A` | `@` | the dedicated IPv4 |
-| `NS` | `t`, `ts`, `s`, `ss`, `v`, `vs`, `r`, `rs` (one record each) | `ns.mydomain.com` |
+| `NS` | `t`, `ts`, `s`, `ss`, `v`, `vs`, `r`, `rs`, `m` (one record each) | `ns.mydomain.com` |
 
 On Cloudflare the `A` records must be **DNS only**.
 
@@ -706,11 +709,22 @@ fly ssh console -a <app> -C slipgate-links     # all links at once
 
 Import the `slipnet://` links into SlipNet. **They contain the password.**
 
+### MasterDnsVPN settings
+
+| Variable | Default | Description |
+|---|---|---|
+| `MASTERDNS` | `yes` | `no` turns it off |
+| `MASTERDNS_DOMAIN` | `m.<domain>` | Its subdomain |
+| `MASTERDNS_ENCRYPTION` | `2` | 2 ChaCha20; 3, 4, 5 AES-GCM |
+| `MASTERDNS_CONFIG` | none | Your whole `server_config.toml`, or only the `KEY = value` lines to change; `none` goes back to the defaults |
+
+Set them as Actions variables (`MASTERDNS_CONFIG` may be a secret), or for the first three use the `slipgate_options` box (`masterdns=no masterdns_encryption=5`). DNS answer sizes are fixed (dnstt and vaydns 512 bytes, MasterDnsVPN download 220).
+
 ### What changes
 
 - The BackPack panel moves to `https://<app>.fly.dev:8443/<path>/` (443 goes to NaiveProxy).
 - Memory becomes 1024 MB (unless you give `memory`) and a dedicated IPv4 is allocated.
-- Inbounds must not use the internal ports `8444`, `8081`, `51080` or `5310`–`5317`.
+- Inbounds must not use the internal ports `8444`, `8081`, `51080`, `5310`–`5317` or `5320`.
 
 ### Turning it off
 
@@ -726,7 +740,7 @@ fly ips release <dedicated-IPv4> -a <app>
 
 - `soar-direct` has no password: anyone with its domain and public key can use it (ports 53, 80, 443 only). Use `disable=soar-direct` if you do not need it.
 - SlipGate users cannot reach the panels or other local services of the machine. If the firewall cannot be set up, SlipGate does not start.
-- The Fly organization's private network is not blocked, so give links only to people you trust.
+- Private networks, the Fly organization's included, are blocked for tunnel users too.
 
 Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 

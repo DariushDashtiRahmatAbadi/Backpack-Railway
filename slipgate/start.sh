@@ -13,34 +13,41 @@ mountpoint -q "$ROOT/proc" || mount -t proc proc "$ROOT/proc" || die "cannot mou
 mountpoint -q "$ROOT/dev" || mount -o rbind /dev "$ROOT/dev" || die "cannot mount /dev."
 cp /etc/hosts /etc/resolv.conf "$ROOT/etc/"
 
-# SlipGate's SSH, SOCKS, SOAR and NaiveProxy users must not reach the panels on this machine.
+# SlipGate's SSH, SOCKS, SOAR, NaiveProxy and MasterDnsVPN users must not reach the panels on this
+# machine, nor the private networks around it (on Fly.io: the other apps of your organization).
 # None of those processes is root; they may open one local connection only: the tunnel SSH server.
-# Written with nft's own "meta skuid": Fly.io's kernel lacks the module behind `iptables -m owner`.
-firewall() {  # <ip|ip6> <verdict> [rule for the tunnel SSH server]
+# DNS (port 53) stays. Written with nft's own "meta skuid": Fly.io's kernel lacks the module behind
+# `iptables -m owner`.
+firewall() {  # <ip|ip6> <private ranges> <verdict for tcp> [rule for the tunnel SSH server]
     nft -f - <<NFT
 table $1 slipgate
 delete table $1 slipgate
 table $1 slipgate {
     chain output {
         type filter hook output priority 0; policy accept;
+        meta skuid != 0 $1 daddr { $2 } udp dport != 53 drop
+        meta skuid != 0 $1 daddr { $2 } tcp dport != 53 tcp flags & (fin | syn | rst | ack) == syn drop
         oifname != "lo" accept
         meta l4proto != tcp accept
         tcp flags & (fin | syn | rst | ack) != syn accept
-        ${3:-}
-        meta skuid != 0 $2
+        ${4:-}
+        meta skuid != 0 $3
     }
 }
 NFT
 }
+v4="10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16"
+v6="fc00::/7, fe80::/10"
+ssh_rule="ip daddr 127.0.0.2 tcp dport 22 accept"
 # "reject" answers at once; "drop" is there for a kernel without the reject module.
-for family in ip ip6; do
-    ssh_rule=""
-    [ "$family" = ip6 ] || ssh_rule="ip daddr 127.0.0.2 tcp dport 22 accept"
-    firewall "$family" "reject with tcp reset" "$ssh_rule" || firewall "$family" drop "$ssh_rule" \
-        || die "the $family firewall could not be set up, so SlipGate is not started."
-done
-echo "[slipgate] firewall ready: tunnel users cannot reach the services of this machine."
+firewall ip "$v4" "reject with tcp reset" "$ssh_rule" || firewall ip "$v4" drop "$ssh_rule" \
+    || die "the IPv4 firewall could not be set up, so SlipGate is not started."
+firewall ip6 "$v6" "reject with tcp reset" || firewall ip6 "$v6" drop \
+    || die "the IPv6 firewall could not be set up, so SlipGate is not started."
+echo "[slipgate] firewall ready: tunnel users cannot reach this machine or private networks."
 
+# Only these variables reach the chroot (MASTERDNS_CONFIG may have spaces and several lines).
+pass=()
+for name in ${!SLIPGATE_@} ${!MASTERDNS@}; do pass+=("$name=${!name}"); done
 exec env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    $(env | grep -E '^SLIPGATE_[A-Z_]+=[^[:space:]]*$' || true) SLIPGATE=true \
-    chroot "$ROOT" /entrypoint.sh
+    "${pass[@]}" SLIPGATE=true chroot "$ROOT" /entrypoint.sh
