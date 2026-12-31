@@ -25,7 +25,37 @@ RUN set -eux; \
     git clone --depth 1 --branch "$MASTERDNS_VERSION" https://github.com/masterking32/MasterDnsVPN /src; \
     cd /src; \
     [ "$(git rev-parse HEAD)" = "$MASTERDNS_COMMIT" ]; \
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /masterdnsvpn-server ./cmd/server
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /masterdnsvpn-server ./cmd/server; \
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /masterdnsvpn-client ./cmd/client
+
+# The clients of the DNS tunnels. They do not run here: bprw copies them to the Iran server over its
+# link (cli/bprw.py), so that server downloads nothing from GitHub for them.
+# Soar ships its client only as a library (https://github.com/getlantern/soar, the version SlipGate
+# uses); cli/soar-client is a small SOCKS5 proxy around it.
+FROM golang:1.25-alpine AS soarclient
+ARG SOAR_VERSION=v0.2.4
+ARG SOAR_COMMIT=fea80aae6c60a9f27d7358e5f967cbc9b57bb37d
+RUN set -eux; \
+    apk add --no-cache git; \
+    git clone --depth 1 --branch "$SOAR_VERSION" https://github.com/getlantern/soar /src; \
+    [ "$(git -C /src rev-parse HEAD)" = "$SOAR_COMMIT" ]
+COPY cli/soar-client/main.go /src/cmd/soar-client/main.go
+RUN cd /src && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /soar-client ./cmd/soar-client
+
+# https://github.com/Mygod/slipstream-rust (Apache-2.0), tested against SlipGate's slipstream-server.
+# Built on Debian: the Iran server needs glibc and OpenSSL 3 (Ubuntu 22.04 or newer).
+FROM rust:1-bookworm AS slipstream
+ARG SLIPSTREAM_COMMIT=7de506b222c83ae97a19a618e33fe26899af1bd5
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends cmake pkg-config libssl-dev; \
+    git init -q /src; cd /src; \
+    git fetch -q --depth 1 https://github.com/Mygod/slipstream-rust "$SLIPSTREAM_COMMIT"; \
+    git checkout -q FETCH_HEAD; \
+    git submodule update --init --depth 1; \
+    cargo build --release --locked -p slipstream-client; \
+    cp target/release/slipstream-client /slipstream-client; \
+    strip /slipstream-client
 
 # SlipGate (optional, Fly.io only: its DNS tunnels need UDP 53). https://github.com/anonvector/slipgate
 # (AGPL-3.0). Its programs need a Debian userland (slipstream-server: glibc and OpenSSL 3), so it is
@@ -241,6 +271,17 @@ COPY --from=eztunnel /out/ /usr/local/bin/
 # The agent of the Iran-side CLI (BPRW_LINK)
 COPY --chmod=0755 cli/bprw.py /usr/local/bin/bprw
 COPY --chmod=0755 eztunnel/start.sh /usr/local/bin/eztunnel-start.sh
+COPY --chmod=0755 --from=soarclient /soar-client /usr/local/share/bprw/clients/
+COPY --chmod=0755 --from=slipstream /slipstream-client /usr/local/share/bprw/clients/
+COPY --chmod=0755 --from=masterdns /masterdnsvpn-client /usr/local/share/bprw/clients/
+# vaydns-client (also speaks DNSTT): the official release binary (amd64, like SlipGate itself)
+RUN set -eux; \
+    if [ "$(uname -m)" = x86_64 ]; then \
+      cd /usr/local/share/bprw/clients; \
+      curl -fsSL -o vaydns-client https://github.com/net2share/vaydns/releases/download/v0.4.0/vaydns-client-linux-amd64; \
+      echo "f34f06e2fc0c4b82cfcc4eba2fefb5522ce021eb6fc55c9e04dbe7b58fae67ad  vaydns-client" | sha256sum -c -; \
+      chmod 0755 vaydns-client; \
+    fi
 # fail the build, not the deploy, if the binaries cannot run on this image
 RUN eztunnel --version
 COPY system/fake_systemctl.sh /usr/bin/systemctl

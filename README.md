@@ -456,6 +456,13 @@ sudo bprw apply best --ports 443,8443=2053
 - A test pauses the permanent tunnel until it ends.
 - For now: 9 BackPack methods and 5 EZTunnel methods, TCP forwarding only.
 
+**DNS tunnels** (DNSTT, VayDNS, Slipstream, Soar, MasterDnsVPN) need the foreign server on Fly.io with `SLIPGATE_DOMAIN` (see SlipGate). Their clients and settings come over the same link.
+
+- `sudo bprw test --only dns`
+- `sudo bprw apply dns/vaydns-socks --listen 127.0.0.1:1080` gives a SOCKS5 proxy on the Iran server.
+- If the default DNS resolver does not work, set one in the "DNS resolvers" menu.
+- The Iran server needs `ssh`, and Ubuntu 22.04+ for Slipstream.
+
 ## Port forwarding
 
 On the Iran server, **Forwarded Ports** decides which public port goes to which port **inside the container**:

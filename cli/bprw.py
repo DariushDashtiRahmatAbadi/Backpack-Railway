@@ -12,8 +12,8 @@ try:
 except ImportError:
     termios = None
 import select as select_io
-import argparse, base64, hashlib, hmac, ipaddress, json, os, platform, queue, re, secrets, shutil, socket
-import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, urllib.request
+import argparse, base64, hashlib, hmac, ipaddress, json, os, platform, queue, re, secrets, shutil, signal, socket
+import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, urllib.parse, urllib.request
 
 ROOT = os.geteuid() == 0
 BIN_DIR = os.environ.get("BPRW_BIN", "")
@@ -23,6 +23,9 @@ MB = 1024 * 1024
 CORES = {
     "backpack": ["tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "stealth"],
     "eztunnel": ["tcp", "tcp-plain", "kcp", "ws", "http"],
+    # DNS tunnels: the servers run on the foreign server (SlipGate and MasterDnsVPN), the clients here
+    "dns": ["dnstt-socks", "dnstt-ssh", "vaydns-socks", "vaydns-ssh", "slipstream-socks", "slipstream-ssh",
+            "soar-direct", "soar-ssh", "masterdns"],
 }
 ALL = [f"{c}/{m}" for c, ms in CORES.items() for m in ms]
 
@@ -132,6 +135,343 @@ class Tunnel:
             self.proc.kill()
             self.proc.wait()
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+# --- DNS tunnels: client side (Iran) -----------------------------------------------------------
+# Here the direction is the other way round: SlipGate and MasterDnsVPN serve on the foreign server,
+# and this server runs their clients, which give a local SOCKS5 proxy. The clients and their settings
+# come from the foreign server over the link, so nothing has to be downloaded from GitHub.
+DNS_CLIENTS = ["vaydns-client", "slipstream-client", "soar-client", "masterdnsvpn-client"]
+SSH_HOST = "127.0.0.2"   # where the foreign server's tunnel sshd listens
+
+
+def client_of(method):
+    if method == "masterdns":
+        return "masterdnsvpn-client"
+    return {"dnstt": "vaydns-client", "vaydns": "vaydns-client",
+            "slipstream": "slipstream-client", "soar": "soar-client"}[method.split("-")[0]]
+
+
+def resolvers():
+    """The resolvers the user set, else those of this system and two public ones that answer."""
+    set_by_user = (load("iran.json") or {}).get("resolvers")
+    if set_by_user:
+        return set_by_user
+    found = []
+    try:
+        with open("/etc/resolv.conf") as f:
+            found = [x.split()[1] + ":53" for x in f if x.startswith("nameserver") and len(x.split()) > 1
+                     and public(x.split()[1])]
+    except OSError:
+        pass
+    found += [r for r in ("8.8.8.8:53", "1.1.1.1:53") if r not in found]
+    alive = [r for r in found if dns_answers(r)]
+    return alive or found
+
+
+def dns_answers(resolver):
+    host, _, port = resolver.rpartition(":")
+    query = secrets.token_bytes(2) + b"\x01\x00\x00\x01" + bytes(6) + b"\x06google\x03com\x00\x00\x01\x00\x01"
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(2)
+            sock.sendto(query, (host, int(port)))
+            return sock.recv(512)[:2] == query[:2]
+    except (OSError, ValueError):
+        return False
+
+
+def parse_resolvers(text):
+    out = []
+    for item in text.replace(" ", "").split(","):
+        host, _, port = item.partition(":")
+        try:
+            ipaddress.IPv4Address(host)
+            port = int(port or 53)
+            assert 0 < port < 65536
+        except (ValueError, AssertionError):
+            die(f"bad resolver '{item}'. Example: 2.188.21.130,8.8.8.8:53")
+        out.append(f"{host}:{port}")
+    return out
+
+
+class DnsTunnel:
+    """The client of one DNS tunnel (and ssh on top of it, for the -ssh ones)."""
+
+    def __init__(self, spec, info, listen, servers):
+        method = spec.split("/")[1]
+        self.dir = tempfile.mkdtemp(prefix="bprw-")
+        self.log, self.procs, self.auth, self.ssh = os.path.join(self.dir, "log"), [], None, None
+        host, _, port = listen.rpartition(":")
+        program = binary(client_of(method))
+        if method == "masterdns":
+            self.start(self.masterdns(program, info, host, port, servers))
+            return
+        tag = info["tunnels"].get(method) or die(f"the foreign server does not run {method}")
+        kind, backend = method.split("-")
+        inner = f"127.0.0.1:{free_port()}" if backend == "ssh" else listen
+        if kind in ("dnstt", "vaydns"):
+            args = [program, "-pubkey", tag["pubkey"], "-domain", tag["domain"], "-listen", inner]
+            for r in servers:
+                args += ["-udp", r]
+            args += ["-dnstt-compat"] if kind == "dnstt" else ["-idle-timeout", "10s", "-keepalive", "2s"]
+        elif kind == "slipstream":
+            cert = os.path.join(self.dir, "cert.pem")
+            with open(cert, "w") as f:
+                f.write(tag["cert"])
+            ih, _, ip = inner.rpartition(":")
+            args = [program, "--domain", tag["domain"], "--cert", cert, "--tcp-listen-host", ih, "--tcp-listen-port", ip]
+            for r in servers:
+                args += ["--resolver", r]
+        else:
+            args = [program, "-domain", tag["domain"], "-pubkey", tag["pubkey"], "-udp", ",".join(servers),
+                    "-listen", inner] + (["-forward", SSH_HOST + ":22"] if backend == "ssh" else [])
+        self.start(args)
+        if backend == "socks":
+            self.auth = (info["user"], info["password"])
+        elif backend == "ssh":
+            self.ssh = (info, listen, inner)   # started once the tunnel's port is up
+
+    def masterdns(self, program, info, host, port, servers):
+        text = info.get("masterdns") or die("the foreign server does not run MasterDnsVPN")
+        for key, value in (("LISTEN_IP", json.dumps(host)), ("LISTEN_PORT", port), ("SOCKS5_AUTH", "false"),
+                           ("PROTOCOL_TYPE", '"SOCKS5"')):
+            text = re.sub(rf"(?m)^{key} *=.*$", lambda _: f"{key} = {value}", text)
+        config, listing = os.path.join(self.dir, "client.toml"), os.path.join(self.dir, "resolvers.txt")
+        with os.fdopen(os.open(config, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+            f.write(text)
+        with open(listing, "w") as f:
+            f.write("\n".join(servers) + "\n")
+        return [program, "-config", config, "-resolvers", listing]
+
+    def start(self, args, env=None, own_session=False):
+        with open(self.log, "ab") as log:
+            self.procs.append(subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                               cwd=self.dir, env=env, start_new_session=own_session))
+
+    def step(self):
+        """Starts ssh when its tunnel is ready (and again if it ends)."""
+        if not self.ssh or (len(self.procs) > 1 and self.procs[-1].poll() is None):
+            return
+        info, listen, inner = self.ssh
+        try:
+            socket.create_connection(("127.0.0.1", int(inner.rsplit(":", 1)[1])), 1).close()
+        except OSError:
+            return
+        del self.procs[1:]
+        askpass, known = os.path.join(self.dir, "askpass"), os.path.join(self.dir, "known_hosts")
+        with os.fdopen(os.open(askpass, os.O_WRONLY | os.O_CREAT, 0o700), "w") as f:
+            f.write('#!/bin/sh\nprintf "%s\\n" "$BPRW_SSH_PASSWORD"\n')
+        with open(known, "w") as f:
+            f.write("bprw " + info["ssh_hostkey"].strip() + "\n")
+        env = {**os.environ, "SSH_ASKPASS": askpass, "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": ":0",
+               "BPRW_SSH_PASSWORD": info["password"]}
+        host, _, port = inner.rpartition(":")
+        self.start(["ssh", "-F", "/dev/null", "-N", "-D", listen, "-p", port, "-l", info["user"],
+                    "-o", "HostKeyAlias=bprw", "-o", f"UserKnownHostsFile={known}", "-o", "StrictHostKeyChecking=yes",
+                    "-o", "PreferredAuthentications=password", "-o", "PubkeyAuthentication=no",
+                    "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", host], env,
+                   own_session=True)   # no terminal, so that older ssh uses SSH_ASKPASS too
+
+    def alive(self):
+        return self.procs[0].poll() is None
+
+    def tail(self, secret="", lines=3):
+        with open(self.log, errors="replace") as f:
+            text = re.sub(r"\x1b\[[0-9;]*m", "", f.read())
+        out = " | ".join(x.strip() for x in text.splitlines()[-lines:])
+        return out.replace(secret, "***") if secret else out
+
+    def stop(self):
+        for proc in reversed(self.procs):
+            proc.terminate()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def socks_open(port, auth, host, target_port, timeout):
+    """A connection to host:target_port through the SOCKS5 proxy on this machine."""
+    sock = socket.create_connection(("127.0.0.1", port), 5)
+    try:
+        sock.settimeout(timeout)
+        f = sock.makefile("rb")
+
+        def need(n):
+            data = f.read(n)
+            if len(data) != n:
+                raise OSError("the proxy closed the connection")
+            return data
+
+        sock.sendall(b"\x05\x01" + (b"\x02" if auth else b"\x00"))
+        if need(2) != (b"\x05\x02" if auth else b"\x05\x00"):
+            raise OSError("the proxy refused the login method")
+        if auth:
+            user, password = (x.encode() for x in auth)
+            sock.sendall(b"\x01" + bytes([len(user)]) + user + bytes([len(password)]) + password)
+            if need(2)[1] != 0:
+                raise OSError("wrong proxy password")
+        name = host.encode()
+        sock.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + target_port.to_bytes(2, "big"))
+        reply = need(4)
+        if reply[1] != 0:
+            raise OSError(f"the proxy could not connect (code {reply[1]})")
+        need({1: 4, 4: 16}.get(reply[3]) or need(1)[0])
+        need(2)
+        return sock, f
+    except BaseException:
+        sock.close()
+        raise
+
+
+def http_through(port, auth, url, timeout, upload=0):
+    u = urllib.parse.urlsplit(url)
+    sock, f = socks_open(port, auth, u.hostname, u.port or 80, timeout)
+    with sock:
+        start = time.monotonic()
+        head = (f"{'POST' if upload else 'GET'} {u.path or '/'}{'?' + u.query if u.query else ''} HTTP/1.1\r\n"
+                f"Host: {u.netloc}\r\nUser-Agent: bprw\r\nConnection: close\r\n"
+                + (f"Content-Length: {upload}\r\n" if upload else "") + "\r\n")
+        sock.sendall(head.encode() + os.urandom(upload))
+        status = f.readline().split()
+        if len(status) < 2 or status[1] != b"200":
+            raise OSError("the test address answered " + b" ".join(status[1:]).decode(errors="replace"))
+        length = None
+        while (line := f.readline()) not in (b"\r\n", b""):
+            if line.lower().startswith(b"content-length:"):
+                length = int(line.split(b":")[1])
+        first = time.monotonic()
+        got = 0
+        while length is None or got < length:
+            chunk = f.read1(65536)
+            if not chunk:
+                break
+            got += len(chunk)
+            if time.monotonic() - start > timeout:
+                raise OSError("too slow")
+        if length and got < length:
+            raise OSError("the download was cut")
+        end = time.monotonic()
+    return got, first - start, end - start
+
+
+def measure_dns(port, tunnel, wait=45):
+    """Through the proxy to the public internet: time of a small request, and speed both ways."""
+    base = os.environ.get("BPRW_TEST_URL", "http://speed.cloudflare.com")
+    end = time.time() + wait
+    while True:
+        if not tunnel.alive():
+            raise RuntimeError("the client stopped")
+        tunnel.step()
+        try:
+            _, ms, _ = http_through(port, tunnel.auth, base + "/__down?bytes=1", 15)
+            break
+        except OSError as e:
+            if time.time() > end:
+                raise RuntimeError(f"no connection through the tunnel ({e})")
+            time.sleep(1)
+    size, up_size = 100_000, 30_000
+    got, _, took = http_through(port, tunnel.auth, f"{base}/__down?bytes={size}", 60)
+    _, _, up_took = http_through(port, tunnel.auth, base + "/__up", 60, up_size)
+    return {"ms": round(ms * 1000, 1), "down": round(got * 8 / 1e6 / took, 3),
+            "up": round(up_size * 8 / 1e6 / up_took, 3)}
+
+
+def fetch_dns(agent):
+    """The DNS tunnels of the foreign server, and their client programs, over the link."""
+    info = agent.call(cmd="dns")["info"]
+    bin_dir = os.path.join(data_dir(), "bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    for name, (size, digest) in info.pop("clients").items():
+        if name not in DNS_CLIENTS or (BIN_DIR and os.access(os.path.join(BIN_DIR, name), os.X_OK)):
+            continue
+        dest = os.path.join(bin_dir, name)
+        try:
+            with open(dest, "rb") as f:
+                if hashlib.sha256(f.read()).hexdigest() == digest:
+                    continue
+        except FileNotFoundError:
+            pass
+        say(f"copying {name} from the foreign server ({size // MB + 1} MB)")
+        data = bytearray()
+        while len(data) < size <= 64 * MB:
+            chunk = base64.b64decode(agent.call(cmd="file", name=name, offset=len(data))["data"])
+            if not chunk:
+                break
+            data += chunk
+        if hashlib.sha256(data).hexdigest() != digest:
+            die(f"{name} arrived damaged")
+        with open(dest + ".tmp", "wb") as f:
+            f.write(data)
+        os.chmod(dest + ".tmp", 0o755)
+        os.replace(dest + ".tmp", dest)
+    save("dns.json", info)
+    return info
+
+
+def run_dns(spec, info, servers):
+    method, tunnel = spec.split("/")[1], None
+    try:
+        port = free_port()
+        tunnel = DnsTunnel(spec, info, f"127.0.0.1:{port}", servers)
+        return {"spec": spec, "ok": True, **measure_dns(port, tunnel)}
+    except (RuntimeError, OSError, SystemExit) as e:
+        return {"spec": spec, "ok": False, "why": str(e).replace("error: ", "") or type(e).__name__,
+                "log": tunnel.tail(info.get("password", "")) if tunnel else ""}
+    finally:
+        if tunnel:
+            tunnel.stop()
+
+
+# --- DNS tunnels: foreign side -------------------------------------------------------------------
+CLIENT_DIR = os.environ.get("BPRW_CLIENTS", "/usr/local/share/bprw/clients")
+
+
+def dns_info():
+    """What this server's SlipGate runs, read from its own files."""
+    root = os.environ.get("BPRW_SLIPGATE", "/opt/slipgate/etc/slipgate")
+    data = os.environ.get("BPRW_SLIPGATE_DATA", "/etc/x-ui/slipgate")
+
+    def text(*path):
+        try:
+            with open(os.path.join(data, *path)) as f:
+                return f.read()
+        except FileNotFoundError:
+            return ""
+
+    try:
+        with open(os.path.join(root, "config.json")) as f:
+            config = json.load(f)
+    except FileNotFoundError:
+        raise RuntimeError("SlipGate does not run here (set SLIPGATE_DOMAIN; Fly.io only)")
+    info = {"tunnels": {}, "user": config["users"][0]["username"], "password": config["users"][0]["password"],
+            "masterdns": "", "ssh_hostkey": " ".join(text("ssh_host_ed25519_key.pub").split()[:2]), "clients": {}}
+    for t in config["tunnels"]:
+        if t["tag"] == "masterdns":
+            info["masterdns"] = text("masterdns", "client_config.toml")
+        elif t["transport"] in ("dnstt", "vaydns", "soar"):
+            info["tunnels"][t["tag"]] = {"domain": t["domain"], "pubkey": t[t["transport"]]["public_key"]}
+        elif t["transport"] == "slipstream":
+            info["tunnels"][t["tag"]] = {"domain": t["domain"], "cert": text("certs", t["domain"] + ".crt")}
+    for name in DNS_CLIENTS:
+        try:
+            with open(os.path.join(CLIENT_DIR, name), "rb") as f:
+                blob = f.read()
+            info["clients"][name] = [len(blob), hashlib.sha256(blob).hexdigest()]
+        except FileNotFoundError:
+            pass
+    return info
+
+
+def client_chunk(name, offset):
+    if name not in DNS_CLIENTS:
+        raise ValueError("unknown file")
+    with open(os.path.join(CLIENT_DIR, name), "rb") as f:
+        f.seek(int(offset))
+        return base64.b64encode(f.read(512 * 1024)).decode()
 
 
 # --- control channel ---------------------------------------------------------------------------
@@ -414,16 +754,18 @@ def select(only):
 
 
 def table(results):
-    say(f"\n  #  {'tunnel':<20}{'result':<8}{'ping ms':>9}{'down Mbit':>11}{'up Mbit':>9}")
+    say(f"\n  #  {'tunnel':<23}{'result':<8}{'ping ms':>9}{'down Mbit':>11}{'up Mbit':>9}")
     for i, r in enumerate(results, 1):
         if r["ok"]:
-            say(f"{i:>3}  {r['spec']:<20}{'OK':<8}{r['ms']:>9}{r['down']:>11}{r['up']:>9}")
+            say(f"{i:>3}  {r['spec']:<23}{'OK':<8}{r['ms']:>9}{r['down']:>11}{r['up']:>9}")
         else:
-            say(f"{i:>3}  {r['spec']:<20}{'FAIL':<8}  {r['why']}")
+            say(f"{i:>3}  {r['spec']:<23}{'FAIL':<8}  {r['why']}")
 
 
 def best(results):
+    """The fastest port tunnel; a DNS tunnel (much slower, a proxy) only when nothing else works."""
     good = [r for r in results if r["ok"]]
+    good = [r for r in good if not r["spec"].startswith("dns/")] or good
     return max(good, key=lambda r: (min(r["down"], r["up"]), -r["ms"]))["spec"] if good else None
 
 
@@ -439,7 +781,7 @@ def service(action):
 
 def cmd_test(args):
     cfg, specs = config(), select(args.only)
-    for core in {s.split("/")[0] for s in specs}:
+    for core in {s.split("/")[0] for s in specs} - {"dns"}:
         binary(core)
     was_running = service("is-active")
     if was_running:
@@ -453,10 +795,22 @@ def cmd_test(args):
         say("\nWaiting for the foreign server...")
         agent = ctl.agent()
         say(f"Connected. Testing {len(specs)} tunnels on port {cfg['tunnel_port']}.")
+        dns, dns_error, servers = None, "", []
+        if any(s.startswith("dns/") for s in specs):
+            try:
+                dns, servers = fetch_dns(agent), resolvers()
+                say("DNS resolvers: " + ", ".join(servers))
+            except RuntimeError as e:
+                dns_error = str(e)
         for i, spec in enumerate(specs, 1):
             say(f"[{i}/{len(specs)}] {spec} ...")
             try:
-                r = run_one(spec, cfg, agent, args.size * MB)
+                if not spec.startswith("dns/"):
+                    r = run_one(spec, cfg, agent, args.size * MB)
+                elif dns:
+                    r = run_dns(spec, dns, servers)
+                else:
+                    r = {"spec": spec, "ok": False, "why": dns_error, "log": ""}
             except ConnectionError:
                 say("Lost the foreign server, waiting for it to come back...")
                 agent = ctl.agent()
@@ -500,12 +854,29 @@ def cmd_apply(args):
             die("no successful test result yet: run 'bprw test'")
     if spec not in ALL:
         die(f"unknown tunnel '{spec}'. Known: {', '.join(ALL)}")
-    binary(spec.split("/")[0])
-    maps = parse_ports(args.ports)
-    if any(int(a.rsplit(":", 1)[1]) in (cfg["port"], cfg["tunnel_port"]) for a, _ in maps):
-        die("a forwarded port is the control or tunnel port")
-    save("active.json", {"spec": spec, "maps": maps, "secret": new_secret(spec)})
-    say(f"Saved: {spec}, ports {args.ports}")
+    if spec.startswith("dns/"):
+        method = spec.split("/")[1]
+        info = load("dns.json") or die("run a DNS connection test first")
+        binary(client_of(method))
+        listen = args.listen or "127.0.0.1:1080"
+        host, _, port = listen.rpartition(":")
+        if host not in ("127.0.0.1", "0.0.0.0") or not port.isdigit() or not 0 < int(port) < 65536:
+            die("--listen is 127.0.0.1:PORT or 0.0.0.0:PORT")
+        if host == "0.0.0.0" and not method.startswith(("dnstt-socks", "vaydns-socks", "slipstream-socks")):
+            die("this tunnel's proxy has no password: keep it on 127.0.0.1")
+        save("active.json", {"spec": spec, "listen": listen})
+        say(f"Saved: {spec}, SOCKS5 proxy on {listen}")
+        if method.endswith("-socks"):
+            say(f"Proxy login: user {info['user']}, password {info['password']}")
+    else:
+        if not args.ports:
+            die("give --ports, e.g. --ports 443,8443=2053")
+        binary(spec.split("/")[0])
+        maps = parse_ports(args.ports)
+        if any(int(a.rsplit(":", 1)[1]) in (cfg["port"], cfg["tunnel_port"]) for a, _ in maps):
+            die("a forwarded port is the control or tunnel port")
+        save("active.json", {"spec": spec, "maps": maps, "secret": new_secret(spec)})
+        say(f"Saved: {spec}, ports {args.ports}")
     if has_systemd():
         unit = ("[Unit]\nDescription=Backpack-Railway tunnel\nAfter=network-online.target\n\n[Service]\n"
                 f"ExecStart={sys.executable} {os.path.realpath(__file__)} serve\nEnvironment=BPRW_DATA={data_dir()}\n"
@@ -524,6 +895,8 @@ def cmd_serve(_):
     cfg, active = config(), load("active.json")
     if not active:
         die("nothing to serve: run 'bprw apply' first")
+    if active["spec"].startswith("dns/"):
+        return serve_dns(active)   # needs no control channel: the servers always run
     server, client = configs(active["spec"], cfg["host"], cfg["tunnel_port"], active["secret"], active["maps"])
     ctl, tunnel, agent = Controller(cfg), Tunnel(active["spec"], server), None
     say(f"serving {active['spec']}")
@@ -552,6 +925,25 @@ def cmd_serve(_):
                 tunnel = Tunnel(active["spec"], server)
     finally:
         tunnel.stop()
+
+
+def serve_dns(active):
+    info = load("dns.json") or die("run a DNS connection test first")
+    tunnel = None
+    say(f"serving {active['spec']} on {active['listen']}")
+    try:
+        while True:
+            if not tunnel or not tunnel.alive():
+                if tunnel:
+                    say("client stopped, restarting: " + tunnel.tail(info["password"]))
+                    tunnel.stop()
+                    time.sleep(3)
+                tunnel = DnsTunnel(active["spec"], info, active["listen"], resolvers())
+            tunnel.step()
+            time.sleep(2)
+    finally:
+        if tunnel:
+            tunnel.stop()
 
 
 # --- foreign side ------------------------------------------------------------------------------
@@ -629,6 +1021,10 @@ def cmd_agent(args):
                                 wanted = now
                                 save("agent.json", now)
                                 say("[bprw] active tunnel: " + msg["spec"])
+                        elif cmd == "dns":
+                            reply["info"] = dns_info()
+                        elif cmd == "file":
+                            reply["data"] = client_chunk(msg["name"], msg["offset"])
                         elif cmd != "ping":
                             reply["error"] = "unknown command"
                     except (Exception, SystemExit) as e:
@@ -790,8 +1186,11 @@ FAMILIES = [   # how the build branches: core -> family -> method
     ("backpack", [("TCP", ["tcp", "tcpmux", "stealth"]), ("WebSocket", ["ws", "wss", "wsmux", "wssmux"]),
                   ("UDP-based", ["kcp", "quic"])]),
     ("eztunnel", [("TCP", ["tcp", "tcp-plain"]), ("WebSocket / HTTP", ["ws", "http"]), ("UDP-based", ["kcp"])]),
+    ("dns", [("DNSTT / VayDNS", ["dnstt-socks", "dnstt-ssh", "vaydns-socks", "vaydns-ssh"]),
+             ("Slipstream", ["slipstream-socks", "slipstream-ssh"]), ("Soar", ["soar-direct", "soar-ssh"]),
+             ("MasterDnsVPN", ["masterdns"])]),
 ]
-NAMES = {"backpack": "BackPack", "eztunnel": "EZTunnel"}
+NAMES = {"backpack": "BackPack", "eztunnel": "EZTunnel", "dns": "DNS tunnels"}
 
 
 def result_note(spec, results):
@@ -802,7 +1201,7 @@ def result_note(spec, results):
 
 
 def ensure_cores(cores):
-    if any(not has_binary(c) for c in cores):
+    if any(not has_binary(c) for c in set(cores) - {"dns"}):
         say("Installing the cores first...")
         cmd_install(None)
 
@@ -867,6 +1266,18 @@ def build_menu():
                              for m in dict(dict(FAMILIES)[core])[family]])
             spec = f"{core}/{method}"
             step = 3 if method else 1
+        elif step == 3 and spec.startswith("dns/"):
+            say(f"\nTunnel: {spec} (gives a SOCKS5 proxy on this server)")
+            listen = ask("Proxy address", "127.0.0.1:1080")
+            if listen == "0":
+                step = 0
+                continue
+            try:
+                cmd_apply(argparse.Namespace(spec=spec, ports=None, listen=listen))
+                return
+            except SystemExit as e:
+                say(str(e))
+                step = 0
         elif step == 3:
             say(f"\nTunnel: {spec}")
             ports = ask("Ports to forward, e.g. 443,8443=2053")
@@ -889,7 +1300,7 @@ def build_menu():
                       [(True, "Yes, build it"), (False, "No, change the ports")]):
                 ensure_cores({spec.split("/")[0]})
                 config(tunnel_port=int(port))
-                cmd_apply(argparse.Namespace(spec=spec, ports=ports))
+                cmd_apply(argparse.Namespace(spec=spec, ports=ports, listen=None))
                 return
             step = 3
 
@@ -901,7 +1312,7 @@ def manage_menu():
             say("\nNo tunnel is built yet.")
             return
         state = "running" if service("is-active") else "not running as a service"
-        ports = ",".join(f"{a.rsplit(':', 1)[1]}={b}" for a, b in active["maps"])
+        ports = active.get("listen") or ",".join(f"{a.rsplit(':', 1)[1]}={b}" for a, b in active["maps"])
         what = choose(f"Manage > {active['spec']} ({state})  {ports}",
                       [("logs", "Show logs"), ("restart", "Restart"), ("remove", "Remove the tunnel")])
         if what is None:
@@ -937,6 +1348,7 @@ def menu():
         choice = choose(f"Backpack-Railway | this server: {(load('iran.json') or {}).get('host') or last or 'detecting on first use'}", [
             (None, "Tunnels"), ("test", "Connection test"), ("build", "Build tunnel"), ("manage", "Manage"),
             (None, "Setup"), ("link", "Link for the foreign server"), ("results", "Last test results"),
+            ("resolvers", "DNS resolvers"),
             ("install", "Install / update cores")])
         try:
             if choice is None:
@@ -953,6 +1365,13 @@ def menu():
                 cmd_link(argparse.Namespace(host=None, port=None, tunnel_port=None))
             elif choice == "results":
                 table(load("results.json") or [])
+            elif choice == "resolvers":
+                cfg = config()
+                text = ask("Resolvers, e.g. 2.188.21.130,8.8.8.8 (auto = choose itself)",
+                           ",".join(cfg.get("resolvers") or []) or "auto")
+                if text != "0":
+                    cfg["resolvers"] = None if text == "auto" else parse_resolvers(text)
+                    save("iran.json", cfg)
             elif choice == "install":
                 cmd_install(None)
         except SystemExit as e:
@@ -976,13 +1395,17 @@ def main():
     s.set_defaults(run=cmd_test)
     s = sub.add_parser("apply")
     s.add_argument("spec", help="core/method or 'best'")
-    s.add_argument("--ports", required=True, help="e.g. 443,8443=2053")
+    s.add_argument("--ports", help="port tunnels, e.g. 443,8443=2053")
+    s.add_argument("--listen", help="DNS tunnels: the SOCKS5 proxy, default 127.0.0.1:1080")
     s.set_defaults(run=cmd_apply)
     sub.add_parser("serve").set_defaults(run=cmd_serve)
     s = sub.add_parser("agent")
     s.add_argument("--link")
     s.set_defaults(run=cmd_agent)
     args = p.parse_args()
+    # a stopped service or closed terminal still runs the clean-up that stops the clients
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda *_: sys.exit(0))
     try:
         args.run(args) if args.cmd else menu()
     except (KeyboardInterrupt, EOFError):
