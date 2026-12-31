@@ -493,6 +493,35 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 
 ---
 
+## خط فرمان سرور ایران (bprw)
+
+تونل‌ها را از سرور ایران تست کن و بساز. سرور خارج فقط یک متغیر می‌خواهد: `BPRW_LINK`.
+
+روی سرور ایران (Python 3.8 به بالا و openssl):
+
+```bash
+curl -fsSLo bprw https://raw.githubusercontent.com/DariushDashtiRahmatAbadi/Backpack-Railway/main/cli/bprw.py
+sudo python3 bprw install
+sudo bprw
+```
+
+منو: `1` نصب هسته‌ها، `2` ساخت لینک، `3` تست همه، `4` تست انتخابی، `5` ساخت تونل دائمی.
+
+بدون منو:
+
+```bash
+sudo bprw link --host <IP سرور ایران>
+sudo bprw test                         # همه
+sudo bprw test --only eztunnel,backpack/wsmux
+sudo bprw apply best --ports 443,8443=2053
+```
+
+- لینک را در متغیر `BPRW_LINK` سرور خارج (Fly یا Railway) بگذار. لینک رمز است؛ جایی منتشرش نکن.
+- در فایروال سرور ایران باز باشد: TCP 8880 و TCP/UDP 8881، به‌علاوهٔ پورت‌هایی که فوروارد می‌کنی.
+- تست‌ها پشت سر هم اجرا می‌شوند. اگر تونل دائمی فعال باشد، تا پایان تست قطع می‌شود.
+- `8443=2053` یعنی پورت 8443 ایران به پورت 2053 سرور خارج برود.
+- فعلاً: ۹ متد BackPack و ۵ متد EZTunnel، فقط فوروارد TCP.
+
 ## تنظیم پورت‌ها
 
 در ایران، **Forwarded Ports** مشخص می‌کند هر پورت بیرونی به کدام پورت **داخل کانتینر** برود:

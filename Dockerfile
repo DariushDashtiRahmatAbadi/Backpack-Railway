@@ -238,6 +238,8 @@ COPY --from=ctunnel /out/ /usr/local/bin/
 COPY --chmod=0755 ctunnel/apply.sh /usr/local/bin/ctunnel-apply.sh
 COPY --chmod=0755 ctunnel/test.sh /usr/local/bin/ctunnel-test.sh
 COPY --from=eztunnel /out/ /usr/local/bin/
+# The agent of the Iran-side CLI (BPRW_LINK)
+COPY --chmod=0755 cli/bprw.py /usr/local/bin/bprw
 COPY --chmod=0755 eztunnel/start.sh /usr/local/bin/eztunnel-start.sh
 # fail the build, not the deploy, if the binaries cannot run on this image
 RUN eztunnel --version

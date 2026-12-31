@@ -40,6 +40,7 @@
 #   CTUNNEL_LINK      optional: a ctunnel://... link of a Reverse layer-4 method (C-Tunnel next to
 #                     BackPack). The app keeps it; "off" turns it off.
 #   CTUNNEL_TEST_LINK optional: a ctunnel-test://... link; runs C-Tunnel's connection test.
+#   BPRW_LINK         optional: the bprw://... link of the Iran-side CLI (cli/bprw.py; off turns it off)
 #   EZTUNNEL_CODE     optional: the ezt1-... pairing code of a Reverse tunnel made on the Iran server
 #                     (EZTunnel next to BackPack). The app keeps it; "off" turns it off.
 #   FLY_APP_NAME      app name: lowercase letters, digits and dashes, unique on all of Fly.io
@@ -208,7 +209,7 @@ if [ -n "${REBECCA_CONTROL_BOOTSTRAP:-}" ]; then
 fi
 secrets=()
 set_names=()   # only these are printed: a value may hold a private key
-for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE \
+for name in BPRW_LINK TUNNEL_LINK TEST_LINK PANEL_PASSWORD CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE \
             XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT \
             REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP \
             SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN GOOSE \

@@ -51,7 +51,7 @@ case "$(lower "${GOOSE:-}")" in
     no|false|0|off) GOOSE=no ;;
     *) die "GOOSE is '$GOOSE'. Use yes or no." ;;
 esac
-for name in PANEL_PORT REBECCA_NODE_PORT DOMAIN_PORT; do
+for name in BPRW_LINK PANEL_PORT REBECCA_NODE_PORT DOMAIN_PORT; do
     [ -z "${!name:-}" ] || valid_port "${!name}" || die "$name must be a number from 1 to 65535."
 done
 PUBLIC=no

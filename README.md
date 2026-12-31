@@ -435,6 +435,27 @@ Without `NET_ADMIN` and `/dev/net/tun` the log shows `/dev/net/tun does not exis
 
 ---
 
+## Iran-side CLI (bprw)
+
+Test and build tunnels from the Iran server. The foreign server needs one variable: `BPRW_LINK`.
+
+On the Iran server (Python 3.8+ and openssl):
+
+```bash
+curl -fsSLo bprw https://raw.githubusercontent.com/DariushDashtiRahmatAbadi/Backpack-Railway/main/cli/bprw.py
+sudo python3 bprw install
+sudo bprw link --host <Iran server IP>    # put the link in BPRW_LINK on the foreign server
+sudo bprw test                            # or: --only eztunnel,backpack/wsmux
+sudo bprw apply best --ports 443,8443=2053
+```
+
+`sudo bprw` alone opens a menu with the same actions.
+
+- The link is a secret.
+- Open TCP 8880 and TCP/UDP 8881 on the Iran server, plus the ports you forward.
+- A test pauses the permanent tunnel until it ends.
+- For now: 9 BackPack methods and 5 EZTunnel methods, TCP forwarding only.
+
 ## Port forwarding
 
 On the Iran server, **Forwarded Ports** decides which public port goes to which port **inside the container**:
