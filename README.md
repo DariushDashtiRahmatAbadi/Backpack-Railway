@@ -453,6 +453,8 @@ sudo bprw apply best --ports 443,8443=2053
 
 `sudo bprw panel` starts a web panel and prints its address and password (port 7788, HTTPS with the server's own certificate): build, stop, restart, remove and read the log of tunnels, run selected tests, show the links and their QR codes. `sudo bprw qr` does the same in the terminal: the `BPRW_LINK`, the SOCKS5 links of running DNS proxies and, after a DNS test, SlipNet's `slipnet://` links.
 
+The panel's "foreign server variables" section (متغیرهای سرور خارج) turns a form into text to paste into Railway or Fly.io. The values stay in the browser: nothing is saved or sent.
+
 Every tunnel is its own process (`bprw-tunnel@NAME`), so several run at once; the `bprw` service holds the control channel and the panel. Without systemd run `sudo bprw daemon`.
 
 `sudo bprw install --cores backpack,ctunnel` (`backpack`, `eztunnel`, `ctunnel`, `dns`; also in the menu and the panel) limits the cores. An unused core is neither installed on the Iran server nor built into the foreign image, so deploys are faster. The choice travels in the link: after changing it, set the new `BPRW_LINK` and deploy again. The foreign server's BackPack is always built.
