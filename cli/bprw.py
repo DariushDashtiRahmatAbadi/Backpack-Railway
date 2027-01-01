@@ -12,7 +12,7 @@ try:
 except ImportError:
     termios = None
 import select as select_io
-import argparse, base64, hashlib, hmac, ipaddress, json, os, platform, queue, re, secrets, shutil, signal, socket
+import argparse, base64, hashlib, hmac, http.server, ipaddress, json, os, platform, queue, re, secrets, shutil, signal, socket
 import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, urllib.parse, urllib.request
 
 ROOT = os.geteuid() == 0
@@ -46,10 +46,11 @@ def data_dir():
 
 def save(name, obj):
     path = os.path.join(data_dir(), name)
-    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(obj, f, indent=2)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp, path)
 
 
 def load(name):
@@ -68,7 +69,8 @@ def has_binary(core):
 
 
 def binary(core):
-    return has_binary(core) or die(f"{core} is not installed: run 'bprw install' first")
+    return has_binary(core) or die(f"{core} is not installed here: run 'bprw install' (on the foreign server: "
+                                  "deploy it again with this server's new link)")
 
 
 # --- cores -------------------------------------------------------------------------------------
@@ -109,7 +111,7 @@ def new_secret(spec):
 class Tunnel:
     """One running core process with its own configuration file and log."""
 
-    def __init__(self, spec, config):
+    def __init__(self, spec, config, log=None):
         if spec not in ALL:
             raise ValueError("unknown tunnel " + spec)
         core = spec.split("/")[0]
@@ -117,7 +119,7 @@ class Tunnel:
         path = os.path.join(self.dir, "config." + ("toml" if core == "backpack" else "json"))
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:   # it holds the key
             f.write(config)
-        self.log = os.path.join(self.dir, "log")
+        self.log = log or os.path.join(self.dir, "log")
         args = [binary(core), "-c" if core == "backpack" else "--config", path]
         self.proc = subprocess.Popen(args, stdout=open(self.log, "wb"), stderr=subprocess.STDOUT, cwd=self.dir)
 
@@ -198,10 +200,10 @@ def parse_resolvers(text):
 class DnsTunnel:
     """The client of one DNS tunnel (and ssh on top of it, for the -ssh ones)."""
 
-    def __init__(self, spec, info, listen, servers):
+    def __init__(self, spec, info, listen, servers, log=None):
         method = spec.split("/")[1]
         self.dir = tempfile.mkdtemp(prefix="bprw-")
-        self.log, self.procs, self.auth, self.ssh = os.path.join(self.dir, "log"), [], None, None
+        self.log, self.procs, self.auth, self.ssh = log or os.path.join(self.dir, "log"), [], None, None
         host, _, port = listen.rpartition(":")
         program = binary(client_of(method))
         if method == "masterdns":
@@ -491,7 +493,8 @@ def fingerprint():
 
 
 def make_link(cfg):
-    body = {"v": 1, "h": cfg["host"], "p": cfg["port"], "t": cfg["token"], "f": fingerprint()}
+    body = {"v": 1, "h": cfg["host"], "p": cfg["port"], "t": cfg["token"], "f": fingerprint(),
+            "c": enabled_cores()}
     return "bprw://" + base64.urlsafe_b64encode(json.dumps(body, separators=(",", ":")).encode()).decode().rstrip("=")
 
 
@@ -606,12 +609,13 @@ def detect_ip():
     return None
 
 
-def config(host=None, port=None, tunnel_port=None):
+def config(host=None, port=None, tunnel_port=None, need_host=True):
     """The settings of this Iran server, made on first use."""
     cfg = load("iran.json") or {"token": secrets.token_urlsafe(24), "port": 8880, "tunnel_port": 8881}
     before = dict(cfg)
-    cfg["host"] = host or cfg.get("host") or detect_ip() or die(
-        "could not find this server's public IP: run 'bprw link --host <IP>'")
+    if need_host or host:
+        cfg["host"] = host or cfg.get("host") or detect_ip() or die(
+            "could not find this server's public IP: run 'bprw link --host <IP>'")
     cfg["port"] = port or cfg["port"]
     cfg["tunnel_port"] = tunnel_port or cfg["tunnel_port"]
     if cfg != before or not os.path.exists(os.path.join(data_dir(), "iran.json")):
@@ -740,9 +744,22 @@ def run_one(spec, cfg, agent, size):
             time.sleep(1)
 
 
+def enabled_cores():
+    """The cores this Iran server uses (all of them until the user narrows it down)."""
+    chosen = (load("iran.json") or {}).get("cores")
+    return [c for c in CORES if not chosen or c in chosen]
+
+
+def parse_cores(items):
+    cores = [c for c in CORES if c in items]
+    if not cores or set(items) - set(CORES):
+        die("cores are: " + ", ".join(CORES))
+    return cores
+
+
 def select(only):
     if not only:
-        return ALL
+        return [s for s in ALL if s.split("/")[0] in enabled_cores()]
     picked = []
     for item in only.split(","):
         item = item.strip()
@@ -773,51 +790,59 @@ def has_systemd():
     return ROOT and os.path.isdir("/run/systemd/system")
 
 
-def service(action):
+def service(action, unit="bprw"):
     if has_systemd():
-        return subprocess.run(["systemctl", action, "bprw"], capture_output=True).returncode == 0
+        return subprocess.run(["systemctl", action, unit], capture_output=True).returncode == 0
     return False
+
+
+def run_tests(cfg, specs, get_agent, size, results, progress=say):
+    """Tests one tunnel after the other; get_agent() gives the foreign server's connection."""
+    agent = get_agent()
+    progress(f"Connected. Testing {len(specs)} tunnels on port {cfg['tunnel_port']}.")
+    dns, dns_error, servers = None, "", []
+    if any(s.startswith("dns/") for s in specs):
+        try:
+            dns, servers = fetch_dns(agent), resolvers()
+            progress("DNS resolvers: " + ", ".join(servers))
+        except RuntimeError as e:
+            dns_error = str(e)
+
+    def one(spec):
+        if spec.startswith("dns/"):
+            return run_dns(spec, dns, servers) if dns else {"spec": spec, "ok": False, "why": dns_error, "log": ""}
+        return run_one(spec, cfg, agent, size)
+
+    for i, spec in enumerate(specs, 1):
+        progress(f"[{i}/{len(specs)}] {spec} ...")
+        try:
+            r = one(spec)
+        except ConnectionError:
+            progress("Lost the foreign server, waiting for it to come back...")
+            agent = get_agent()
+            r = one(spec)
+        results.append(r)
+        progress("      " + (f"OK {r['ms']} ms, {r['down']} / {r['up']} Mbit/s" if r["ok"] else f"FAIL: {r['why']}"))
+        save("results.json", results)
 
 
 def cmd_test(args):
     cfg, specs = config(), select(args.only)
-    for core in {s.split("/")[0] for s in specs} - {"dns"}:
-        binary(core)
+    ensure_cores({s.split("/")[0] for s in specs})
     was_running = service("is-active")
     if was_running:
-        say("Pausing the bprw service for the test (the active tunnel stops until it ends).")
+        say("Pausing the panel for the test (the tunnels keep running).")
         service("stop")
     ctl, results = None, []
     try:
-        ctl = Controller(cfg)
+        try:
+            ctl = Controller(cfg)
+        except OSError:
+            die("the control port is busy: 'bprw daemon' is running, start the test from the web panel")
         say("Set this on the foreign server, then leave this window open:\n")
         say("  BPRW_LINK=" + make_link(cfg))
         say("\nWaiting for the foreign server...")
-        agent = ctl.agent()
-        say(f"Connected. Testing {len(specs)} tunnels on port {cfg['tunnel_port']}.")
-        dns, dns_error, servers = None, "", []
-        if any(s.startswith("dns/") for s in specs):
-            try:
-                dns, servers = fetch_dns(agent), resolvers()
-                say("DNS resolvers: " + ", ".join(servers))
-            except RuntimeError as e:
-                dns_error = str(e)
-        for i, spec in enumerate(specs, 1):
-            say(f"[{i}/{len(specs)}] {spec} ...")
-            try:
-                if not spec.startswith("dns/"):
-                    r = run_one(spec, cfg, agent, args.size * MB)
-                elif dns:
-                    r = run_dns(spec, dns, servers)
-                else:
-                    r = {"spec": spec, "ok": False, "why": dns_error, "log": ""}
-            except ConnectionError:
-                say("Lost the foreign server, waiting for it to come back...")
-                agent = ctl.agent()
-                r = run_one(spec, cfg, agent, args.size * MB)
-            results.append(r)
-            say("      " + (f"OK {r['ms']} ms, {r['down']} / {r['up']} Mbit/s" if r["ok"] else f"FAIL: {r['why']}"))
-            save("results.json", results)
+        run_tests(cfg, specs, ctl.agent, args.size * MB, results)
         table(results)
         say(f"\nBest: {best(results) or 'none worked'}")
     except KeyboardInterrupt:
@@ -831,119 +856,618 @@ def cmd_test(args):
     return results
 
 
-# --- the permanent tunnel ------------------------------------------------------------------------
+# --- permanent tunnels: each one is its own process ------------------------------------------------
+# tunnels.json says what should run. The daemon (web panel and control channel) makes it so: with
+# systemd every tunnel is a unit bprw-tunnel@NAME, without it a child process of the daemon.
+FIRST_PORT = 8901
+STORE = threading.RLock()   # tunnels.json is read, changed and written as one step
+
+
+def tunnels():
+    return load("tunnels.json") or {}
+
+
 def parse_ports(text):
     maps = []
-    for item in text.split(","):
+    for item in str(text).split(","):
         listen, _, target = item.strip().partition("=")
         if not listen.isdigit() or not 0 < int(listen) < 65536:
             die(f"bad port '{item}'. Example: 443,8443=2053")
         target = target or listen
         if target.isdigit():
             target = "127.0.0.1:" + target
+        if not re.fullmatch(r"[A-Za-z0-9.-]+:[0-9]{1,5}", target):
+            die(f"bad target '{target}'")
         maps.append([f"0.0.0.0:{listen}", target])
     return maps
 
 
-def cmd_apply(args):
-    cfg = config()
-    spec = args.spec
-    if spec == "best":
-        spec = best(load("results.json") or [])
-        if not spec:
-            die("no successful test result yet: run 'bprw test'")
-    if spec not in ALL:
-        die(f"unknown tunnel '{spec}'. Known: {', '.join(ALL)}")
-    if spec.startswith("dns/"):
-        method = spec.split("/")[1]
+def used_ports(cfg, items):
+    ports = {cfg["port"], cfg["tunnel_port"], (load("panel.json") or {}).get("port", 7788)}
+    for t in items.values():
+        if "listen" in t:
+            ports.add(int(t["listen"].rsplit(":", 1)[1]))
+        else:
+            ports |= {t["port"], *(int(a.rsplit(":", 1)[1]) for a, _ in t["maps"])}
+    return ports
+
+
+def add_tunnel(spec, ports=None, listen=None, port=None):
+    with STORE:
+        cfg, items = config(), tunnels()
+        if spec == "best":
+            spec = best(load("results.json") or []) or die("no successful test result yet: run a test first")
+        if spec not in ALL:
+            die(f"unknown tunnel '{spec}'. Known: {', '.join(ALL)}")
+        core, method = spec.split("/")
+        if core not in enabled_cores():
+            die(f"the core {core} is not enabled on this server")
+        used = used_ports(cfg, items)
+        if core == "dns":
+            info = load("dns.json") or die("run a DNS connection test first")
+            binary(client_of(method))
+            listen = listen or "127.0.0.1:1080"
+            host, _, number = listen.rpartition(":")
+            if host not in ("127.0.0.1", "0.0.0.0") or not number.isdigit() or not 0 < int(number) < 65536:
+                die("the proxy address is 127.0.0.1:PORT or 0.0.0.0:PORT")
+            if host == "0.0.0.0" and method not in ("dnstt-socks", "vaydns-socks", "slipstream-socks"):
+                die("this tunnel's proxy has no password: keep it on 127.0.0.1")
+            if int(number) in used:
+                die(f"port {number} is already used")
+            item = {"spec": spec, "listen": listen}
+        else:
+            if not ports:
+                die("give the ports to forward, e.g. 443,8443=2053")
+            binary(core)
+            maps = parse_ports(ports)
+            forwarded = [int(a.rsplit(":", 1)[1]) for a, _ in maps]
+            if len(set(forwarded)) != len(forwarded) or used & set(forwarded):
+                die("a forwarded port is already used (by another tunnel, the panel or the control channel)")
+            taken = used | set(forwarded)
+            if port:
+                port = int(port)
+                if port in taken or not 0 < port < 65536:
+                    die(f"tunnel port {port} cannot be used")
+            else:
+                port = next(n for n in range(FIRST_PORT, 65536) if n not in taken)
+            item = {"spec": spec, "maps": maps, "secret": new_secret(spec), "port": port}
+        base = f"{core}-{method}"
+        name = next(n for n in [base] + [f"{base}-{i}" for i in range(2, 100)] if n not in items)
+        items[name] = {**item, "on": True, "gen": int(time.time())}
+        save("tunnels.json", items)
+        return name
+
+
+def change_tunnel(name, action):
+    with STORE:
+        items = tunnels()
+        t = items.get(name) or die(f"no tunnel named {name}")
+        if action == "remove":
+            del items[name]
+        elif action in ("start", "stop", "restart"):
+            t["on"] = action != "stop"
+            if action != "stop":
+                t["gen"] = max(int(time.time()), t["gen"] + 1)
+        else:
+            die("unknown action")
+        save("tunnels.json", items)
+
+
+def proxy_login(spec):
+    """The user and password of a DNS SOCKS tunnel. Never printed by the background service."""
+    info = load("dns.json")
+    if spec.startswith("dns/") and spec.endswith("-socks") and info:
+        return f"user {info['user']}, password {info['password']}"
+    return None
+
+
+def describe(t):
+    if "listen" in t:
+        return "SOCKS5 " + t["listen"]
+    return ",".join(f"{a.rsplit(':', 1)[1]}={b}" for a, b in t["maps"]) + f" (tunnel port {t['port']})"
+
+
+def log_path(name):
+    os.makedirs(os.path.join(data_dir(), "logs"), mode=0o700, exist_ok=True)
+    return os.path.join(data_dir(), "logs", name + ".log")
+
+
+def log_tail(name, lines=60):
+    t = tunnels().get(name) or die(f"no tunnel named {name}")
+    try:
+        with open(log_path(name), "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 16000))
+            text = f.read().decode(errors="replace")
+    except FileNotFoundError:
+        return ""
+    for secret in (t.get("secret"), (load("dns.json") or {}).get("password")):
+        if secret:
+            text = text.replace(secret, "***")
+    return "\n".join(re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines()[-lines:])
+
+
+def cmd_run(args):
+    """One tunnel, in the foreground. It ends when its core ends, and is then started again."""
+    t = tunnels().get(args.name) or die(f"no tunnel named {args.name}")
+    log = log_path(args.name)
+    os.close(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+    if "listen" in t:
         info = load("dns.json") or die("run a DNS connection test first")
-        binary(client_of(method))
-        listen = args.listen or "127.0.0.1:1080"
-        host, _, port = listen.rpartition(":")
-        if host not in ("127.0.0.1", "0.0.0.0") or not port.isdigit() or not 0 < int(port) < 65536:
-            die("--listen is 127.0.0.1:PORT or 0.0.0.0:PORT")
-        if host == "0.0.0.0" and not method.startswith(("dnstt-socks", "vaydns-socks", "slipstream-socks")):
-            die("this tunnel's proxy has no password: keep it on 127.0.0.1")
-        save("active.json", {"spec": spec, "listen": listen})
-        say(f"Saved: {spec}, SOCKS5 proxy on {listen}")
-        if method.endswith("-socks"):
-            say(f"Proxy login: user {info['user']}, password {info['password']}")
+        tunnel = DnsTunnel(t["spec"], info, t["listen"], resolvers(), log)
     else:
-        if not args.ports:
-            die("give --ports, e.g. --ports 443,8443=2053")
-        binary(spec.split("/")[0])
-        maps = parse_ports(args.ports)
-        if any(int(a.rsplit(":", 1)[1]) in (cfg["port"], cfg["tunnel_port"]) for a, _ in maps):
-            die("a forwarded port is the control or tunnel port")
-        save("active.json", {"spec": spec, "maps": maps, "secret": new_secret(spec)})
-        say(f"Saved: {spec}, ports {args.ports}")
-    if has_systemd():
-        unit = ("[Unit]\nDescription=Backpack-Railway tunnel\nAfter=network-online.target\n\n[Service]\n"
-                f"ExecStart={sys.executable} {os.path.realpath(__file__)} serve\nEnvironment=BPRW_DATA={data_dir()}\n"
-                "Restart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n")
-        with open("/etc/systemd/system/bprw.service", "w") as f:
-            f.write(unit)
-        subprocess.run(["systemctl", "daemon-reload"], check=True)
-        subprocess.run(["systemctl", "enable", "bprw"], check=True, capture_output=True)
-        subprocess.run(["systemctl", "restart", "bprw"], check=True)
-        say("The bprw service is running (journalctl -u bprw -f).")
-    else:
-        say("No systemd here: run 'bprw serve' and keep it running.")
-
-
-def cmd_serve(_):
-    cfg, active = config(), load("active.json")
-    if not active:
-        die("nothing to serve: run 'bprw apply' first")
-    if active["spec"].startswith("dns/"):
-        return serve_dns(active)   # needs no control channel: the servers always run
-    server, client = configs(active["spec"], cfg["host"], cfg["tunnel_port"], active["secret"], active["maps"])
-    ctl, tunnel, agent = Controller(cfg), Tunnel(active["spec"], server), None
-    say(f"serving {active['spec']}")
+        server, _ = configs(t["spec"], config()["host"], t["port"], t["secret"], t["maps"])
+        tunnel = Tunnel(t["spec"], server, log)
     try:
-        while True:
-            try:
-                new = ctl.agent(timeout=10)
-                if agent:
-                    agent.close()
-                agent = new
-                agent.call(cmd="active", spec=active["spec"], config=client)
-                say("foreign server connected")
-            except queue.Empty:
-                if agent:
-                    try:
-                        agent.call(cmd="ping")
-                    except (OSError, ValueError, RuntimeError):
-                        agent.close()
-                        agent = None
-            except (OSError, ValueError, RuntimeError) as e:
-                say(f"foreign server: {e}")
-                agent = None
-            if tunnel.proc.poll() is not None:
-                say("core stopped, restarting: " + tunnel.tail(active["secret"]))
-                tunnel.stop()
-                tunnel = Tunnel(active["spec"], server)
-    finally:
-        tunnel.stop()
-
-
-def serve_dns(active):
-    info = load("dns.json") or die("run a DNS connection test first")
-    tunnel = None
-    say(f"serving {active['spec']} on {active['listen']}")
-    try:
-        while True:
-            if not tunnel or not tunnel.alive():
-                if tunnel:
-                    say("client stopped, restarting: " + tunnel.tail(info["password"]))
-                    tunnel.stop()
-                    time.sleep(3)
-                tunnel = DnsTunnel(active["spec"], info, active["listen"], resolvers())
-            tunnel.step()
+        while tunnel.alive() if "listen" in t else tunnel.proc.poll() is None:
+            if "listen" in t:
+                tunnel.step()
             time.sleep(2)
     finally:
-        if tunnel:
-            tunnel.stop()
+        tunnel.stop()
+    sys.exit(1)
+
+
+UNIT = """[Unit]
+Description={description}
+After=network-online.target
+
+[Service]
+ExecStart={python} {script} {command}
+Environment=BPRW_DATA={data}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def install_service():
+    """The daemon's unit and the template of the tunnel units. Returns False without systemd."""
+    if not has_systemd():
+        return False
+    for unit, description, command in (("bprw.service", "Backpack-Railway panel", "daemon"),
+                                       ("bprw-tunnel@.service", "Backpack-Railway tunnel %i", "run %i")):
+        with open("/etc/systemd/system/" + unit, "w") as f:
+            f.write(UNIT.format(description=description, python=sys.executable, command=command,
+                                script=os.path.realpath(__file__), data=data_dir()))
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "enable", "bprw"], check=True, capture_output=True)
+    subprocess.run(["systemctl", "restart", "bprw"], check=True)
+    return True
+
+
+class Runner:
+    """Keeps the tunnel processes as tunnels.json says."""
+
+    def __init__(self):
+        self.gen, self.children, self.systemd = {}, {}, has_systemd()
+
+    def running(self, name):
+        if self.systemd:
+            return service("is-active", f"bprw-tunnel@{name}")
+        return name in self.children and self.children[name].poll() is None
+
+    def stop(self, name):
+        if self.systemd:
+            service("stop", f"bprw-tunnel@{name}")
+            service("disable", f"bprw-tunnel@{name}")
+        elif name in self.children:
+            child = self.children.pop(name)
+            child.terminate()
+            try:
+                child.wait(10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+        self.gen.pop(name, None)
+
+    def reconcile(self):
+        items = tunnels()
+        for name in list(self.gen):
+            if name not in items or not items[name]["on"]:
+                self.stop(name)
+        for name, t in items.items():
+            if not t["on"]:
+                if self.systemd and name not in self.gen and self.running(name):
+                    self.stop(name)
+                continue
+            alive = self.running(name)
+            if self.gen.get(name) == t["gen"] and (alive or self.systemd):
+                continue
+            if self.systemd:
+                service("enable", f"bprw-tunnel@{name}")
+                if not (alive and name not in self.gen):   # leave it running over a panel restart
+                    service("restart", f"bprw-tunnel@{name}")
+            else:
+                if alive:
+                    self.stop(name)
+                self.children[name] = subprocess.Popen(
+                    [sys.executable, os.path.realpath(__file__), "run", name], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "BPRW_DATA": data_dir()})
+            self.gen[name] = t["gen"]
+
+    def close(self):
+        if not self.systemd:
+            for name in list(self.children):
+                self.stop(name)
+
+
+def wanted_by_foreign(cfg):
+    out = []
+    for name, t in tunnels().items():
+        if t["on"] and "listen" not in t:
+            _, client = configs(t["spec"], cfg["host"], t["port"], t["secret"], t["maps"])
+            out.append({"name": name, "spec": t["spec"], "config": client})
+    return out
+
+
+class Daemon:
+    def __init__(self):
+        self.ctl = Controller(config())
+        self.agent, self.seen, self.status, self.runner = None, 0, {}, Runner()
+        self.wake = threading.Event()
+        self.test = {"running": False, "log": [], "results": load("results.json") or []}
+
+    def progress(self, line):
+        self.test["log"] = (self.test["log"] + [line])[-200:]
+
+    def current_agent(self, wait=120):
+        end = time.time() + wait
+        while time.time() < end:
+            if self.agent:
+                try:
+                    self.agent.call(cmd="ping")
+                    return self.agent
+                except (OSError, ValueError, RuntimeError):
+                    self.agent = None
+            time.sleep(1)
+        raise RuntimeError("the foreign server is not connected")
+
+    def start_test(self, specs):
+        with STORE:
+            if self.test["running"]:
+                die("a test is already running")
+            specs = select(",".join(specs)) if specs else select(None)
+            self.test = {"running": True, "log": [], "results": []}
+
+        def work():
+            try:
+                ensure_cores({s.split("/")[0] for s in specs})
+                run_tests(config(), specs, self.current_agent, 4 * MB, self.test["results"], self.progress)
+                self.progress(f"Best: {best(self.test['results']) or 'none worked'}")
+            except (Exception, SystemExit) as e:
+                self.progress(str(e))
+            finally:
+                self.test["running"] = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def loop(self):
+        sent, asked = None, 0
+        while True:
+            try:
+                new = self.ctl.agent(timeout=1)
+                if self.agent:
+                    self.agent.close()
+                self.agent, sent = new, None
+                say("foreign server connected")
+            except queue.Empty:
+                pass
+            try:
+                self.runner.reconcile()
+                if self.agent:
+                    wanted = wanted_by_foreign(config())
+                    if wanted != sent or time.time() - asked > 10:
+                        self.status = self.agent.call(cmd="sync", tunnels=wanted)["running"]
+                        sent, asked, self.seen = wanted, time.time(), time.time()
+            except (OSError, ValueError, RuntimeError, KeyError) as e:
+                say(f"foreign server: {e}")
+                if self.agent:
+                    self.agent.close()
+                self.agent, self.status = None, {}
+            except SystemExit as e:
+                say(str(e))
+
+
+def cmd_daemon(_):
+    daemon = None
+    try:
+        daemon = Daemon()
+        start_panel(daemon)
+        daemon.loop()
+    finally:
+        if daemon:
+            daemon.runner.close()
+
+
+def cmd_apply(args):
+    name = add_tunnel(args.spec, args.ports, args.listen)
+    say(f"Saved: {name}  {describe(tunnels()[name])}")
+    if proxy_login(args.spec):
+        say("Proxy login: " + proxy_login(args.spec))
+    if install_service():
+        say(f"It runs as bprw-tunnel@{name} (journalctl -u bprw-tunnel@{name}).")
+    else:
+        say("No systemd here: run 'bprw daemon' and keep it running.")
+
+
+def cmd_panel(args):
+    cfg = config()
+    panel = panel_settings()
+    if args.port:
+        if not 0 < args.port < 65536:
+            die("bad port")
+        panel["port"] = args.port
+    if args.password:
+        if len(args.password) < 8:
+            die("the password needs 8 characters or more")
+        panel["password"] = args.password
+    save("panel.json", panel)
+    ran = install_service()
+    say(f"\nPanel:    https://{cfg['host']}:{panel['port']}/{panel['path']}/")
+    say(f"Password: {panel['password']}")
+    say("The certificate is this server's own, so the browser warns once.")
+    say(f"Open TCP {panel['port']} (panel), {cfg['port']} (control), {cfg['tunnel_port']} and {FIRST_PORT}+ (tunnels, TCP+UDP).")
+    if not ran:
+        say("\nNo systemd here: run 'bprw daemon' and keep it running.")
+
+
+# --- the web panel -----------------------------------------------------------------------------
+def panel_settings():
+    panel = load("panel.json")
+    if not panel:
+        panel = {"port": 7788, "password": secrets.token_urlsafe(12), "path": secrets.token_urlsafe(12)}
+        save("panel.json", panel)
+    return panel
+
+
+def panel_state(daemon):
+    cfg, items = config(), tunnels()
+    foreign = bool(daemon.agent)
+    return {
+        "host": cfg["host"], "link": make_link(cfg), "foreign": foreign,
+        "cores": enabled_cores(), "all_cores": list(CORES), "names": NAMES,
+        "installed": [c for c in CORES if c == "dns" or has_binary(c)],
+        "families": [[c, f] for c, f in FAMILIES if c in enabled_cores()],
+        "resolvers": ",".join(cfg.get("resolvers") or []),
+        "tunnels": [{"name": n, "spec": t["spec"], "on": t["on"], "info": describe(t), "dns": "listen" in t,
+                     "login": proxy_login(t["spec"]),
+                     "running": daemon.runner.running(n),
+                     "foreign": daemon.status.get(n) if foreign and "listen" not in t else None}
+                    for n, t in items.items()],
+        "test": {"running": daemon.test["running"], "log": daemon.test["log"],
+                 "results": daemon.test["results"], "best": best(daemon.test["results"])},
+    }
+
+
+def panel_action(daemon, path, body):
+    if path == "tunnel":
+        if body.get("action") == "add":
+            add_tunnel(str(body.get("spec")), body.get("ports"), body.get("listen"))
+        else:
+            change_tunnel(str(body.get("name")), body.get("action"))
+    elif path == "test":
+        daemon.start_test([str(x) for x in body.get("specs") or []])
+    elif path == "settings":
+        with STORE:
+            cfg = config()
+            cores = parse_cores(body.get("cores") or [])
+            if any(t["spec"].split("/")[0] not in cores for t in tunnels().values()):
+                die("remove the tunnels of a core before you disable it")
+            text = str(body.get("resolvers") or "").strip()
+            cfg["cores"], cfg["resolvers"] = cores, parse_resolvers(text) if text else None
+            save("iran.json", cfg)
+        ensure_cores(cores)
+    else:
+        die("unknown request")
+
+
+def start_panel(daemon):
+    panel = panel_settings()
+    base = f"/{panel['path']}/"
+    sessions, failures = {}, {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        server_version, sys_version, timeout = "web", "", 30
+
+        def log_message(self, *args):
+            pass
+
+        def send(self, code, body=b"", kind="application/json", cookie=None):
+            if not isinstance(body, bytes):
+                body = json.dumps(body).encode()
+            self.send_response(code)
+            for key, value in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                               ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
+                               ("Referrer-Policy", "no-referrer"),
+                               ("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; "
+                                "style-src 'unsafe-inline'; frame-ancestors 'none'")):
+                self.send_header(key, value)
+            if cookie:
+                self.send_header("Set-Cookie", f"s={cookie}; Path={base}; HttpOnly; Secure; SameSite=Strict")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def logged_in(self):
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                key, _, value = part.strip().partition("=")
+                if key == "s" and sessions.get(value, 0) > time.time():
+                    return True
+            return False
+
+        def do_GET(self):
+            url = urllib.parse.urlsplit(self.path)
+            if not url.path.startswith(base):
+                return self.send(404)
+            page = url.path[len(base):]
+            if page == "":
+                return self.send(200, PANEL_HTML.encode(), "text/html; charset=utf-8")
+            if not self.logged_in():
+                return self.send(401, {"error": "login"})
+            try:
+                if page == "api/state":
+                    return self.send(200, panel_state(daemon))
+                if page == "api/logs":
+                    name = urllib.parse.parse_qs(url.query).get("name", [""])[0]
+                    return self.send(200, {"log": log_tail(name)})
+            except (Exception, SystemExit) as e:
+                return self.send(400, {"error": str(e).replace("error: ", "")})
+            self.send(404)
+
+        def do_POST(self):
+            path = urllib.parse.urlsplit(self.path).path
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= length <= 65536:
+                    return self.send(413)
+                data = self.rfile.read(length)   # read first: closing on unread data resets the connection
+                if not path.startswith(base + "api/") or self.headers.get("X-Bprw") != "1":
+                    return self.send(404)
+                body = json.loads(data or b"{}")
+                page = path[len(base) + 4:]
+                if page == "login":
+                    ip = self.client_address[0]
+                    count, since = failures.get(ip, (0, 0))
+                    if count >= 5 and time.time() - since < 300:
+                        return self.send(429, {"error": "too many tries, wait five minutes"})
+                    if not hmac.compare_digest(str(body.get("password", "")).encode(), panel["password"].encode()):
+                        failures[ip] = (count + 1 if time.time() - since < 300 else 1, time.time())
+                        time.sleep(1)
+                        return self.send(403, {"error": "wrong password"})
+                    failures.pop(ip, None)
+                    token = secrets.token_urlsafe(32)
+                    sessions[token] = time.time() + 12 * 3600
+                    return self.send(200, {}, cookie=token)
+                if not self.logged_in():
+                    return self.send(401, {"error": "login"})
+                panel_action(daemon, page, body)
+                self.send(200, {})
+            except (Exception, SystemExit) as e:
+                self.send(400, {"error": str(e).replace("error: ", "")})
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(*certificate())
+
+    class Server(http.server.ThreadingHTTPServer):
+        daemon_threads = True
+
+        def finish_request(self, request, address):   # the TLS handshake runs in the request's thread
+            try:
+                request.settimeout(30)
+                with context.wrap_socket(request, server_side=True) as tls:
+                    Handler(tls, address, self)
+            except OSError:
+                pass
+
+    server = Server(("0.0.0.0", panel["port"]), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    say(f"web panel on port {panel['port']}")
+    return server
+
+
+PANEL_HTML = """<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bprw</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--fg:#16202a;--mute:#6b7785;--line:#dde3ea;--accent:#0f766e;--bad:#b42318;--ok:#067647}
+@media(prefers-color-scheme:dark){:root{--bg:#0f151b;--card:#18212a;--fg:#e6edf3;--mute:#8b98a5;--line:#2a3641;--accent:#2dd4bf;--bad:#f97066;--ok:#47cd89}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.7 system-ui,Tahoma,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:760px;margin:auto;padding:12px}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
+h1{font-size:18px;margin:6px 0 12px}h2{font-size:15px;margin:0 0 8px}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-width:100%}
+button{cursor:pointer}button.main{background:var(--accent);border-color:var(--accent);color:var(--card)}button:disabled{opacity:.5}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1;min-width:140px}
+.item{border-top:1px solid var(--line);padding:8px 0}.mute{color:var(--mute);font-size:13px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+pre,.ltr{direction:ltr;text-align:left;unicode-bidi:isolate}pre{background:var(--bg);border-radius:8px;padding:8px;overflow:auto;max-height:260px;font-size:12px;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-top:1px solid var(--line);padding:4px;text-align:start}
+label{display:inline-flex;gap:4px;align-items:center;margin-inline-end:10px}[hidden]{display:none!important}
+.word{word-break:break-all}
+</style></head><body><main>
+<h1>Backpack-Railway</h1>
+<section id="login"><div class="row"><input id="pw" type="password" class="grow" placeholder="رمز پنل"><button class="main" id="enter">ورود</button></div></section>
+<div id="app" hidden>
+<section><div id="server"></div><div class="row"><button id="showlink">لینک سرور خارج</button></div><pre id="link" hidden></pre></section>
+<section><h2>تونل‌ها</h2><div id="tunnels"></div></section>
+<section><h2>ساخت تونل</h2><div class="row"><select id="core"></select><select id="method" class="ltr"></select>
+<input id="ports" class="grow ltr" placeholder="443,8443=2053"><button class="main" id="add">بساز</button></div>
+<div class="mute" id="hint"></div></section>
+<section><h2>تست اتصال</h2><div id="specs"></div>
+<div class="row"><button class="main" id="test">تست انتخابی‌ها</button><button id="all">همه/هیچ</button></div>
+<table id="results"></table><pre id="testlog" hidden></pre></section>
+<section><h2>تنظیمات</h2><div id="cores"></div>
+<div class="row"><input id="resolvers" class="grow ltr" placeholder="DNS resolvers (خالی = خودکار)"><button id="save">ذخیره</button></div>
+<div class="mute">هستهٔ خاموش نه روی ایران نصب می‌شود و نه در ایمیج سرور خارج ساخته می‌شود. بعد از تغییر هسته‌ها، لینک جدید را در BPRW_LINK بگذار و سرور خارج را دوباره دیپلوی کن.</div></section>
+</div></main>
+<script>
+const $=id=>document.getElementById(id), el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+let state=null, drawn="", openLog=null;
+async function api(path,body){
+  const r=await fetch("api/"+path,body?{method:"POST",headers:{"X-Bprw":"1","Content-Type":"application/json"},body:JSON.stringify(body)}:{});
+  const data=await r.json().catch(()=>({}));
+  if(r.status===401){$("login").hidden=false;$("app").hidden=true}
+  if(!r.ok)throw new Error(data.error||r.status);
+  return data;
+}
+async function act(path,body){try{await api(path,body)}catch(e){alert(e.message)}await refresh()}
+function button(text,fn){const b=el("button",text);b.onclick=fn;return b}
+function methods(){
+  const list=state.families.find(f=>f[0]===$("core").value);
+  $("method").replaceChildren(...(list?list[1]:[]).flatMap(([,ms])=>ms.map(m=>el("option",m))));
+  const dns=$("core").value==="dns";
+  $("ports").placeholder=dns?"127.0.0.1:1080":"443,8443=2053";
+  $("hint").textContent=dns?"تونل DNS یک پراکسی SOCKS5 می‌دهد. اول یک تست DNS اجرا کن.":"پورت‌های ایران که به سرور خارج فوروارد می‌شوند.";
+}
+function setup(){
+  const key=JSON.stringify([state.cores,state.families]);
+  if(key===drawn)return; drawn=key;
+  $("core").replaceChildren(...state.families.map(([c])=>{const o=el("option",state.names[c]);o.value=c;return o}));
+  methods();
+  $("specs").replaceChildren(...state.families.map(([c,fams])=>{const box=el("div","","item ltr");box.append(el("b",state.names[c]),el("br"));
+    for(const [,ms] of fams)for(const m of ms){const l=el("label"),i=el("input");i.type="checkbox";i.value=c+"/"+m;l.append(i,m);box.append(l)}return box}));
+  $("cores").replaceChildren(...state.all_cores.map(c=>{const l=el("label"),i=el("input");i.type="checkbox";i.value=c;i.checked=state.cores.includes(c);l.append(i,state.names[c]);return l}));
+  $("resolvers").value=state.resolvers;
+}
+function draw(){
+  setup();
+  $("server").replaceChildren(el("span","سرور ایران: "),el("b",state.host,"ltr"),el("div",state.foreign?"سرور خارج وصل است":"سرور خارج وصل نیست",state.foreign?"ok":"bad"));
+  $("link").textContent="BPRW_LINK="+state.link; $("link").classList.add("word");
+  $("tunnels").replaceChildren(...(state.tunnels.length?state.tunnels.map(t=>{
+    const box=el("div","","item"),head=el("div","","row");
+    let status=!t.on?"خاموش":t.running?"روشن":"در حال اجرا نیست";
+    if(t.on&&t.foreign===false)status+=" / سمت خارج اجرا نیست";
+    head.append(el("b",t.name,"ltr grow"),el("span",status,t.on&&t.running&&t.foreign!==false?"ok":"bad"));
+    const row=el("div","","row");
+    row.append(button(t.on?"توقف":"شروع",()=>act("tunnel",{action:t.on?"stop":"start",name:t.name})),
+      button("ری‌استارت",()=>act("tunnel",{action:"restart",name:t.name})),
+      button("لاگ",()=>{openLog=openLog===t.name?null:t.name;refresh()}),
+      button("حذف",()=>confirm("حذف "+t.name+"؟")&&act("tunnel",{action:"remove",name:t.name})));
+    box.append(head,el("div",t.info,"mute ltr"));
+  if(t.login)box.append(el("div",t.login,"mute ltr"));
+  box.append(row);
+    if(openLog===t.name){const pre=el("pre","…");box.append(pre);api("logs?name="+encodeURIComponent(t.name)).then(d=>pre.textContent=d.log||"-").catch(()=>{})}
+    return box}):[el("div","هنوز تونلی ساخته نشده.","mute")]));
+  const test=state.test; $("test").disabled=test.running;
+  $("testlog").hidden=!test.log.length; $("testlog").textContent=test.log.slice(-8).join("\\n");
+  const rows=test.results.map(r=>{const tr=el("tr");
+    tr.append(el("td",r.spec+(r.spec===test.best?" ★":""),"ltr"),el("td",r.ok?"OK":"FAIL",r.ok?"ok":"bad"),
+      el("td",r.ok?r.ms+" ms":r.why,"ltr"),el("td",r.ok?r.down+" / "+r.up+" Mbit":"","ltr"));return tr});
+  if(rows.length){const h=el("tr");for(const t of ["تونل","نتیجه","پینگ","دانلود / آپلود"])h.append(el("th",t));rows.unshift(h)}
+  $("results").replaceChildren(...rows);
+}
+async function refresh(){try{state=await api("state");$("login").hidden=true;$("app").hidden=false;draw()}catch(e){}}
+$("enter").onclick=async()=>{try{await api("login",{password:$("pw").value});$("pw").value="";await refresh()}catch(e){alert(e.message)}};
+$("pw").onkeydown=e=>{if(e.key==="Enter")$("enter").click()};
+$("core").onchange=methods;
+$("showlink").onclick=()=>$("link").hidden=!$("link").hidden;
+$("add").onclick=()=>{const spec=$("core").value+"/"+$("method").value,v=$("ports").value.trim();
+  act("tunnel",{action:"add",spec,...($("core").value==="dns"?{listen:v}:{ports:v})})};
+$("all").onclick=()=>{const boxes=[...$("specs").querySelectorAll("input")],on=boxes.some(b=>!b.checked);boxes.forEach(b=>b.checked=on)};
+$("test").onclick=()=>{const specs=[...$("specs").querySelectorAll("input:checked")].map(b=>b.value);
+  if(!specs.length)return alert("حداقل یک تونل را انتخاب کن.");act("test",{specs})};
+$("save").onclick=()=>{drawn="";act("settings",{cores:[...$("cores").querySelectorAll("input:checked")].map(i=>i.value),resolvers:$("resolvers").value})};
+refresh();setInterval(()=>{if(!$("app").hidden)refresh()},4000);
+</script></body></html>
+"""
 
 
 # --- foreign side ------------------------------------------------------------------------------
@@ -957,8 +1481,8 @@ def cmd_agent(args):
         say(f"[bprw] {e}")
         sys.exit(3)   # trying again would not help: supervisord leaves it stopped
     running, wanted = {}, load("agent.json")
-    if wanted and wanted.get("f") != link["f"]:
-        wanted = None   # state of another Iran server
+    if not wanted or wanted.get("f") != link["f"] or "tunnels" not in wanted:
+        wanted = {"f": link["f"], "tunnels": []}   # none yet, or state of another Iran server
     target = serve_target()
 
     def stop(name):
@@ -971,12 +1495,31 @@ def cmd_agent(args):
 
     def revive():
         for name, (t, spec, conf) in list(running.items()):
-            if name == "active" and t.proc.poll() is not None:
-                say("[bprw] the active tunnel stopped, starting it again")
+            if name != "test" and t.proc.poll() is not None:
+                say(f"[bprw] {name[2:]} stopped, starting it again")
                 start(name, spec, conf)
 
-    if wanted:   # keeps working while the Iran control port cannot be reached
-        start("active", wanted["spec"], wanted["config"])
+    def sync(items):
+        want = {"t:" + str(t["name"]): (t["spec"], t["config"]) for t in items}
+        for name in list(running):
+            if name != "test" and want.get(name) != running[name][1:]:
+                stop(name)
+                say(f"[bprw] {name[2:]} stopped")
+        errors = {}
+        for name, (spec, conf) in want.items():
+            if name not in running:
+                try:
+                    start(name, spec, conf)
+                    say(f"[bprw] {name[2:]} started ({spec})")
+                except (Exception, SystemExit) as e:
+                    errors[name] = str(e)
+                    say(f"[bprw] {name[2:]}: {e}")
+        if items != wanted["tunnels"]:
+            wanted["tunnels"] = items
+            save("agent.json", wanted)
+        return {n[2:]: n in running and running[n][0].proc.poll() is None for n in want}
+
+    sync(list(wanted["tunnels"]))   # they keep working while the Iran control port cannot be reached
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # pinned below instead
     said = False
@@ -1009,18 +1552,12 @@ def cmd_agent(args):
                         if cmd == "target":
                             reply["port"] = target
                         elif cmd == "start":
-                            stop("active")   # it dials the same port the test uses
                             start("test", msg["spec"], msg["config"])
                             say("[bprw] testing " + msg["spec"])
                         elif cmd == "stop":
                             stop("test")
-                        elif cmd == "active":
-                            now = {"spec": msg["spec"], "config": msg["config"], "f": link["f"]}
-                            if wanted != now or "active" not in running:
-                                start("active", msg["spec"], msg["config"])
-                                wanted = now
-                                save("agent.json", now)
-                                say("[bprw] active tunnel: " + msg["spec"])
+                        elif cmd == "sync":
+                            reply["running"] = sync(msg["tunnels"])
                         elif cmd == "dns":
                             reply["info"] = dns_info()
                         elif cmd == "file":
@@ -1039,8 +1576,6 @@ def cmd_agent(args):
             stop("test")
             if ch:
                 ch.close()
-            if wanted and "active" not in running:
-                start("active", wanted["spec"], wanted["config"])
         revive()
         time.sleep(3)
 
@@ -1064,21 +1599,32 @@ def fetch(base, asset, member, dest):
     os.replace(dest + ".tmp", dest)
 
 
-def cmd_install(_):
+def cmd_install(args):
+    chosen = getattr(args, "cores", None)
+    if chosen:
+        with STORE:
+            cfg = config(need_host=False)
+            cfg["cores"] = parse_cores(chosen.replace(" ", "").split(","))
+            save("iran.json", cfg)
+    cores = enabled_cores()
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine()) or die("unsupported CPU")
     ez_arch = {"amd64": "x86_64", "arm64": "aarch64"}[arch]
     bin_dir = os.path.join(data_dir(), "bin")
     os.makedirs(bin_dir, exist_ok=True)
-    fetch("https://github.com/AminMGMT/BackPack/releases/latest/download", f"backpack_linux_{arch}.tar.gz",
-          "backpack", os.path.join(bin_dir, "backpack"))
-    fetch(f"https://github.com/B3hnamR/EZTunnel/releases/download/{EZ_VERSION}", f"eztunnel-linux-{ez_arch}.tar.gz",
-          "eztunnel", os.path.join(bin_dir, "eztunnel"))
+    if "backpack" in cores:
+        fetch("https://github.com/AminMGMT/BackPack/releases/latest/download", f"backpack_linux_{arch}.tar.gz",
+              "backpack", os.path.join(bin_dir, "backpack"))
+    if "eztunnel" in cores:
+        fetch(f"https://github.com/B3hnamR/EZTunnel/releases/download/{EZ_VERSION}", f"eztunnel-linux-{ez_arch}.tar.gz",
+              "eztunnel", os.path.join(bin_dir, "eztunnel"))
+    if "dns" in cores:
+        say("The DNS clients are copied from the foreign server at the first DNS test.")
     if ROOT:
         here, there = os.path.realpath(__file__), "/usr/local/bin/bprw"
         if here != there:
             shutil.copyfile(here, there)
             os.chmod(there, 0o755)
-    say("Installed.")
+    say("Installed: " + ", ".join(cores))
 
 
 def cmd_link(args):
@@ -1089,7 +1635,8 @@ def cmd_link(args):
         save("iran.json", {**cfg, "manual": True})
     say(f"This server: {cfg['host']}\n")
     say("BPRW_LINK=" + make_link(cfg))
-    say(f"\nOpen TCP {cfg['port']} and TCP+UDP {cfg['tunnel_port']} on this server's firewall.")
+    say(f"\nCores in this link: {', '.join(enabled_cores())} (the foreign image builds only these).")
+    say(f"Open TCP {cfg['port']} and TCP+UDP {cfg['tunnel_port']} on this server's firewall.")
 
 
 # --- the menu ------------------------------------------------------------------------------------
@@ -1203,6 +1750,11 @@ def result_note(spec, results):
 def ensure_cores(cores):
     if any(not has_binary(c) for c in set(cores) - {"dns"}):
         say("Installing the cores first...")
+        with STORE:
+            cfg = config(need_host=False)
+            if cfg.get("cores"):
+                cfg["cores"] = [c for c in CORES if c in cfg["cores"] or c in cores]
+                save("iran.json", cfg)
         cmd_install(None)
 
 
@@ -1222,13 +1774,15 @@ def ensure_host():
 
 def test_menu():
     results = {r["spec"]: r for r in load("results.json") or []}
-    how = choose("Connection test", [("all", f"All {len(ALL)} tunnels"), ("some", "Choose tunnels")])
+    how = choose("Connection test", [("all", f"All {len(select(None))} tunnels"), ("some", "Choose tunnels")])
     if how is None:
         return
     only = None
     if how == "some":
         items = []
         for core, families in FAMILIES:
+            if core not in enabled_cores():
+                continue
             items.append((None, NAMES[core]))
             items += [(f"{core}/{m}", f"{core + '/' + m:<20}{result_note(f'{core}/{m}', results)}")
                       for _, methods in families for m in methods]
@@ -1248,7 +1802,7 @@ def build_menu():
     step, core, family, spec, ports, port = 0, None, None, None, None, None
     while step >= 0:
         if step == 0:
-            items = [(c, NAMES[c]) for c, _ in FAMILIES]
+            items = [(c, NAMES[c]) for c, _ in FAMILIES if c in enabled_cores()]
             if top:
                 items.insert(0, ("best", f"Best of the last test: {top}"))
             core = choose("Build tunnel > core", items)
@@ -1284,7 +1838,9 @@ def build_menu():
             if ports in ("", "0"):
                 step = 0
                 continue
-            port = ask("Tunnel port between the two servers", str(config()["tunnel_port"]))
+            taken = used_ports(config(), tunnels())
+            port = ask("Tunnel port between the two servers",
+                       str(next(n for n in range(FIRST_PORT, 65536) if n not in taken)))
             if port == "0":
                 continue
             try:
@@ -1299,42 +1855,43 @@ def build_menu():
             if choose(f"Build {spec}, forward {ports}, tunnel port {port}?",
                       [(True, "Yes, build it"), (False, "No, change the ports")]):
                 ensure_cores({spec.split("/")[0]})
-                config(tunnel_port=int(port))
-                cmd_apply(argparse.Namespace(spec=spec, ports=ports, listen=None))
+                name = add_tunnel(spec, ports, port=port)
+                say(f"Saved: {name}")
+                if not install_service():
+                    say("No systemd here: run 'bprw daemon' and keep it running.")
                 return
             step = 3
 
 
 def manage_menu():
     while True:
-        active = load("active.json")
-        if not active:
+        items = tunnels()
+        if not items:
             say("\nNo tunnel is built yet.")
             return
-        state = "running" if service("is-active") else "not running as a service"
-        ports = active.get("listen") or ",".join(f"{a.rsplit(':', 1)[1]}={b}" for a, b in active["maps"])
-        what = choose(f"Manage > {active['spec']} ({state})  {ports}",
-                      [("logs", "Show logs"), ("restart", "Restart"), ("remove", "Remove the tunnel")])
-        if what is None:
+        name = choose("Manage > tunnel", [(n, f"{n:<24}{'on ' if t['on'] else 'off'}  {describe(t)}")
+                                          for n, t in items.items()])
+        if name is None:
             return
+        what = choose(f"Manage > {name}", [("logs", "Show logs"), ("restart", "Restart"),
+                                           ("stop" if items[name]["on"] else "start",
+                                            "Stop" if items[name]["on"] else "Start"), ("remove", "Remove")])
         if what == "logs":
-            if has_systemd():
-                subprocess.run(["journalctl", "-u", "bprw", "-n", "30", "--no-pager"])
-            else:
-                say("No systemd here: the logs are where 'bprw serve' runs.")
-        elif what == "restart":
-            say("Restarted." if service("restart") else "No service: run 'bprw serve' again.")
-        elif choose("Remove the tunnel?", [(False, "No"), (True, "Yes, remove it")]):
-            if has_systemd():
-                subprocess.run(["systemctl", "disable", "--now", "bprw"], capture_output=True)
-                try:
-                    os.remove("/etc/systemd/system/bprw.service")
-                except FileNotFoundError:
-                    pass
-                subprocess.run(["systemctl", "daemon-reload"], capture_output=True)
-            os.remove(os.path.join(data_dir(), "active.json"))
-            say("Removed. On the foreign server, delete BPRW_LINK if you no longer use bprw.")
-            return
+            say(log_tail(name, 30) or "(no log yet)")
+        elif what and (what != "remove" or choose(f"Remove {name}?", [(False, "No"), (True, "Yes, remove it")])):
+            change_tunnel(name, what)
+            say("Done (the daemon applies it in a few seconds).")
+
+
+def cores_menu():
+    picked = choose("Cores this server uses (the others are neither installed nor built)",
+                    [(c, NAMES[c]) for c in CORES], multi=True)
+    if not picked:
+        return
+    if any(t["spec"].split("/")[0] not in picked for t in tunnels().values()):
+        die("remove the tunnels of a core before you disable it")
+    cmd_install(argparse.Namespace(cores=",".join(picked)))
+    say("Put the new link (menu: Link) in BPRW_LINK and deploy the foreign server again.")
 
 
 def menu():
@@ -1347,7 +1904,7 @@ def menu():
                 config(found)
         choice = choose(f"Backpack-Railway | this server: {(load('iran.json') or {}).get('host') or last or 'detecting on first use'}", [
             (None, "Tunnels"), ("test", "Connection test"), ("build", "Build tunnel"), ("manage", "Manage"),
-            (None, "Setup"), ("link", "Link for the foreign server"), ("results", "Last test results"),
+            (None, "Setup"), ("panel", "Web panel"), ("cores", "Cores"), ("link", "Link for the foreign server"), ("results", "Last test results"),
             ("resolvers", "DNS resolvers"),
             ("install", "Install / update cores")])
         try:
@@ -1374,6 +1931,10 @@ def menu():
                     save("iran.json", cfg)
             elif choice == "install":
                 cmd_install(None)
+            elif choice == "cores":
+                cores_menu()
+            elif choice == "panel":
+                cmd_panel(argparse.Namespace(port=None, password=None))
         except SystemExit as e:
             say(str(e))
         except (ValueError, IndexError):
@@ -1385,7 +1946,16 @@ def menu():
 def main():
     p = argparse.ArgumentParser(prog="bprw", description="Backpack-Railway tunnels, driven from the Iran server")
     sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("install").set_defaults(run=cmd_install)
+    s = sub.add_parser("install")
+    s.add_argument("--cores", help="what this server uses: backpack,eztunnel,dns")
+    s.set_defaults(run=cmd_install)
+    s = sub.add_parser("panel")
+    s.add_argument("--port", type=int), s.add_argument("--password")
+    s.set_defaults(run=cmd_panel)
+    sub.add_parser("daemon").set_defaults(run=cmd_daemon)
+    s = sub.add_parser("run")
+    s.add_argument("name")
+    s.set_defaults(run=cmd_run)
     s = sub.add_parser("link")
     s.add_argument("--host"), s.add_argument("--port", type=int), s.add_argument("--tunnel-port", type=int)
     s.set_defaults(run=cmd_link)
@@ -1398,7 +1968,6 @@ def main():
     s.add_argument("--ports", help="port tunnels, e.g. 443,8443=2053")
     s.add_argument("--listen", help="DNS tunnels: the SOCKS5 proxy, default 127.0.0.1:1080")
     s.set_defaults(run=cmd_apply)
-    sub.add_parser("serve").set_defaults(run=cmd_serve)
     s = sub.add_parser("agent")
     s.add_argument("--link")
     s.set_defaults(run=cmd_agent)

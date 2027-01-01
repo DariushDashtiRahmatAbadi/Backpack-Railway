@@ -1,3 +1,8 @@
+# Which optional cores of the Iran-side CLI are built (the deploy scripts read them from BPRW_LINK).
+# "no" skips the stage that compiles them, which makes the build much shorter.
+ARG WITH_EZTUNNEL=yes
+ARG WITH_DNS=yes
+
 # Stage 1 - a glibc runtime, nothing else. BackPack's NaiveProxy and sing-box helpers are built for glibc,
 # and the image below is Alpine (musl): without these files they fail with "No such file or directory"
 # (the missing loader), and the Connection Test shows their rows as Skipped. Only six small files are
@@ -32,7 +37,7 @@ RUN set -eux; \
 # link (cli/bprw.py), so that server downloads nothing from GitHub for them.
 # Soar ships its client only as a library (https://github.com/getlantern/soar, the version SlipGate
 # uses); cli/soar-client is a small SOCKS5 proxy around it.
-FROM golang:1.25-alpine AS soarclient
+FROM golang:1.25-alpine AS soarclient-yes
 ARG SOAR_VERSION=v0.2.4
 ARG SOAR_COMMIT=fea80aae6c60a9f27d7358e5f967cbc9b57bb37d
 RUN set -eux; \
@@ -40,11 +45,11 @@ RUN set -eux; \
     git clone --depth 1 --branch "$SOAR_VERSION" https://github.com/getlantern/soar /src; \
     [ "$(git -C /src rev-parse HEAD)" = "$SOAR_COMMIT" ]
 COPY cli/soar-client/main.go /src/cmd/soar-client/main.go
-RUN cd /src && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /soar-client ./cmd/soar-client
+RUN cd /src && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/soar-client ./cmd/soar-client
 
 # https://github.com/Mygod/slipstream-rust (Apache-2.0), tested against SlipGate's slipstream-server.
 # Built on Debian: the Iran server needs glibc and OpenSSL 3 (Ubuntu 22.04 or newer).
-FROM rust:1-bookworm AS slipstream
+FROM rust:1-bookworm AS slipstream-yes
 ARG SLIPSTREAM_COMMIT=7de506b222c83ae97a19a618e33fe26899af1bd5
 RUN set -eux; \
     apt-get update; \
@@ -54,8 +59,15 @@ RUN set -eux; \
     git checkout -q FETCH_HEAD; \
     git submodule update --init --depth 1; \
     cargo build --release --locked -p slipstream-client; \
-    cp target/release/slipstream-client /slipstream-client; \
-    strip /slipstream-client
+    mkdir /out; cp target/release/slipstream-client /out/; \
+    strip /out/slipstream-client
+
+FROM alpine:3 AS soarclient-no
+RUN mkdir /out
+FROM alpine:3 AS slipstream-no
+RUN mkdir /out
+FROM soarclient-${WITH_DNS} AS soarclient
+FROM slipstream-${WITH_DNS} AS slipstream
 
 # SlipGate (optional, Fly.io only: its DNS tunnels need UDP 53). https://github.com/anonvector/slipgate
 # (AGPL-3.0). Its programs need a Debian userland (slipstream-server: glibc and OpenSSL 3), so it is
@@ -127,7 +139,7 @@ RUN set -eux; \
 # what its interactive manager does with a pairing code. https://github.com/B3hnamR/EZTunnel (AGPL-3.0).
 # The commit is checked, Cargo.lock pins the crates. BoringSSL (its Chrome-like TLS) needs cmake and C++,
 # and bindgen needs a dynamically linked build.
-FROM rust:1-alpine AS eztunnel
+FROM rust:1-alpine AS eztunnel-yes
 
 ARG EZTUNNEL_VERSION=v0.18.0
 ARG EZTUNNEL_COMMIT=e35c92a5c3fb01bb247e792497060a034a03b093
@@ -141,6 +153,10 @@ RUN set -eux; \
     cd /src; \
     RUSTFLAGS="-C target-feature=-crt-static" cargo build --release --locked --bin eztunnel --bin ez-config; \
     mkdir /out; cp target/release/eztunnel target/release/ez-config /out/
+
+FROM alpine:3 AS eztunnel-no
+RUN mkdir /out
+FROM eztunnel-${WITH_EZTUNNEL} AS eztunnel
 
 # The image that runs.
 FROM ghcr.io/mhsanaei/3x-ui:latest
@@ -271,19 +287,21 @@ COPY --from=eztunnel /out/ /usr/local/bin/
 # The agent of the Iran-side CLI (BPRW_LINK)
 COPY --chmod=0755 cli/bprw.py /usr/local/bin/bprw
 COPY --chmod=0755 eztunnel/start.sh /usr/local/bin/eztunnel-start.sh
-COPY --chmod=0755 --from=soarclient /soar-client /usr/local/share/bprw/clients/
-COPY --chmod=0755 --from=slipstream /slipstream-client /usr/local/share/bprw/clients/
+COPY --chmod=0755 --from=soarclient /out/ /usr/local/share/bprw/clients/
+COPY --chmod=0755 --from=slipstream /out/ /usr/local/share/bprw/clients/
 COPY --chmod=0755 --from=masterdns /masterdnsvpn-client /usr/local/share/bprw/clients/
 # vaydns-client (also speaks DNSTT): the official release binary (amd64, like SlipGate itself)
+ARG WITH_DNS
 RUN set -eux; \
-    if [ "$(uname -m)" = x86_64 ]; then \
-      cd /usr/local/share/bprw/clients; \
+    if [ "$WITH_DNS" = yes ] && [ "$(uname -m)" = x86_64 ]; then \
+      mkdir -p /usr/local/share/bprw/clients; cd /usr/local/share/bprw/clients; \
       curl -fsSL -o vaydns-client https://github.com/net2share/vaydns/releases/download/v0.4.0/vaydns-client-linux-amd64; \
       echo "f34f06e2fc0c4b82cfcc4eba2fefb5522ce021eb6fc55c9e04dbe7b58fae67ad  vaydns-client" | sha256sum -c -; \
       chmod 0755 vaydns-client; \
     fi
 # fail the build, not the deploy, if the binaries cannot run on this image
-RUN eztunnel --version
+ARG WITH_EZTUNNEL
+RUN if [ "$WITH_EZTUNNEL" = yes ]; then eztunnel --version; fi
 COPY system/fake_systemctl.sh /usr/bin/systemctl
 COPY system/fake_journalctl.sh /usr/bin/journalctl
 COPY backpack/apply-link.sh /usr/local/bin/apply-link.sh

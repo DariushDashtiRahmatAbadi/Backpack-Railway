@@ -136,6 +136,25 @@ for name in CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE TUNNEL_LINK TEST_LINK P
     set_var "$name" "${!name}"
     set_names+=("$name")
 done
+# The Iran-side CLI writes the cores it uses into its link; cores it does not use are not built.
+with_ez=yes with_dns=yes
+cores=$(printf '%s' "${BPRW_LINK:-}" | python3 -I -c 'import base64, json, sys
+raw = "".join(sys.stdin.read().split()).strip(chr(34) + chr(39))
+if raw.startswith("bprw://"):
+    raw = raw[7:]
+    print(" ".join(json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))).get("c", [])))' 2>/dev/null || true)
+if [ -n "$cores" ]; then
+    case " $cores " in *" eztunnel "*) ;; *) with_ez=no ;; esac
+    case " $cores " in *" dns "*) ;; *) with_dns=no ;; esac
+fi
+# Railway passes service variables to the build. They change only with a new link or code.
+if [ -n "${EZTUNNEL_CODE:-}" ] || has EZTUNNEL_CODE; then with_ez=yes; fi
+if [ -n "${BPRW_LINK:-}" ]; then
+    set_var WITH_EZTUNNEL "$with_ez"
+    set_var WITH_DNS "$with_dns"
+elif [ -n "${EZTUNNEL_CODE:-}" ]; then
+    set_var WITH_EZTUNNEL yes
+fi
 # Time to save unread traffic figures when the old deployment is stopped.
 has RAILWAY_DEPLOYMENT_DRAINING_SECONDS || set_var RAILWAY_DEPLOYMENT_DRAINING_SECONDS 30
 say "Variables set: $(IFS=,; printf '%s' "${set_names[*]:-none (the earlier values are kept)}")"
