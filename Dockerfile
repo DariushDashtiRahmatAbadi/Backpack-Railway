@@ -1,8 +1,32 @@
-# Which optional cores of the Iran-side CLI are built (the deploy scripts read them from BPRW_LINK).
-# "no" skips the stage that compiles them, which makes the build much shorter.
-ARG WITH_EZTUNNEL=yes
-ARG WITH_CTUNNEL=yes
-ARG WITH_DNS=yes
+# Optional parts are built only when their variable is set, so the build is faster and the image smaller.
+#   WITH_EZTUNNEL, WITH_CTUNNEL, WITH_DNS, WITH_SLIPGATE, WITH_GOOSE, WITH_REBECCA = yes or no
+# Empty: decided from the variable the part belongs to, when the platform passes variables to the build
+# (Railway does; Fly.io does not: there use deploy/fly-deploy.sh, or [build.args] in fly.toml).
+# The values are only tested for being set, here; none of them is written into the image.
+ARG WITH_EZTUNNEL
+ARG WITH_CTUNNEL
+ARG WITH_DNS
+ARG WITH_SLIPGATE
+ARG WITH_GOOSE
+ARG WITH_REBECCA
+ARG BPRW_LINK
+ARG EZTUNNEL_CODE
+ARG CTUNNEL_LINK
+ARG CTUNNEL_TEST_LINK
+ARG SLIPGATE_DOMAIN
+ARG GOOSE
+ARG SET_EZTUNNEL=${EZTUNNEL_CODE}${BPRW_LINK}
+ARG SET_CTUNNEL=${CTUNNEL_LINK}${CTUNNEL_TEST_LINK}${BPRW_LINK}
+ARG AUTO_EZTUNNEL=${SET_EZTUNNEL:+yes}
+ARG AUTO_CTUNNEL=${SET_CTUNNEL:+yes}
+ARG AUTO_DNS=${BPRW_LINK:+yes}
+ARG AUTO_SLIPGATE=${SLIPGATE_DOMAIN:+yes}
+ARG AUTO_GOOSE=${GOOSE:+yes}
+ARG BUILD_EZTUNNEL=${WITH_EZTUNNEL:-${AUTO_EZTUNNEL:-no}}
+ARG BUILD_CTUNNEL=${WITH_CTUNNEL:-${AUTO_CTUNNEL:-no}}
+ARG BUILD_DNS=${WITH_DNS:-${AUTO_DNS:-no}}
+ARG BUILD_SLIPGATE=${WITH_SLIPGATE:-${AUTO_SLIPGATE:-no}}
+ARG BUILD_GOOSE=${WITH_GOOSE:-${AUTO_GOOSE:-no}}
 
 # Stage 1 - a glibc runtime, nothing else. BackPack's NaiveProxy and sing-box helpers are built for glibc,
 # and the image below is Alpine (musl): without these files they fail with "No such file or directory"
@@ -78,19 +102,26 @@ RUN cd /src/noizdns && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out
 
 FROM alpine:3 AS noizclient-no
 RUN mkdir /out
-FROM noizclient-${WITH_DNS} AS noizclient
+FROM noizclient-${BUILD_DNS} AS noizclient
 
 FROM alpine:3 AS soarclient-no
 RUN mkdir /out
 FROM alpine:3 AS slipstream-no
 RUN mkdir /out
-FROM soarclient-${WITH_DNS} AS soarclient
-FROM slipstream-${WITH_DNS} AS slipstream
+FROM soarclient-${BUILD_DNS} AS soarclient
+FROM slipstream-${BUILD_DNS} AS slipstream
+
+# MasterDnsVPN's client, for the Iran server (the masterdns stage is not built without it).
+FROM alpine:3 AS mdclient-yes
+COPY --from=masterdns /masterdnsvpn-client /out/
+FROM alpine:3 AS mdclient-no
+RUN mkdir /out
+FROM mdclient-${BUILD_DNS} AS mdclient
 
 # SlipGate (optional, Fly.io only: its DNS tunnels need UDP 53). https://github.com/anonvector/slipgate
 # (AGPL-3.0). Its programs need a Debian userland (slipstream-server: glibc and OpenSSL 3), so it is
 # built as one here and runs chrooted in /opt/slipgate, in the same container and app as BackPack.
-FROM debian:bookworm-slim AS slipgate
+FROM debian:bookworm-slim AS slipgate-yes
 
 ARG SLIPGATE_VERSION=v1.6.8
 
@@ -125,9 +156,16 @@ COPY slipgate/masterdns.sh /usr/local/share/slipgate/masterdns.sh
 COPY slipgate/entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh
 
+# What goes to /opt/slipgate: all of the stage above, or nothing (it is then not built).
+FROM alpine:3 AS slipgate-root-yes
+COPY --from=slipgate-yes / /out/
+FROM alpine:3 AS slipgate-root-no
+RUN mkdir /out
+FROM slipgate-root-${BUILD_SLIPGATE} AS slipgate
+
 # GooseRelayVPN (optional, GOOSE=yes): only its server, built from the pinned release.
 # https://github.com/kianmhz/GooseRelayVPN (MIT). The commit is checked, go.sum checks the modules.
-FROM golang:1.22-alpine AS goose
+FROM golang:1.22-alpine AS goose-yes
 
 ARG GOOSE_VERSION=v1.7.1
 ARG GOOSE_COMMIT=ec72d79c056f9b866ead5bfa2fdaa32381956bdb
@@ -137,7 +175,13 @@ RUN set -eux; \
     git clone --depth 1 --branch "$GOOSE_VERSION" https://github.com/kianmhz/GooseRelayVPN /src; \
     cd /src; \
     [ "$(git rev-parse HEAD)" = "$GOOSE_COMMIT" ]; \
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$GOOSE_VERSION" -o /goose-server ./cmd/server
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$GOOSE_VERSION" -o /out/usr/local/bin/goose-server ./cmd/server; \
+    mkdir -p /out/usr/local/share/backpack-railway; \
+    cp apps_script/Code.gs /out/usr/local/share/backpack-railway/goose-Code.gs
+
+FROM alpine:3 AS goose-no
+RUN mkdir /out
+FROM goose-${BUILD_GOOSE} AS goose
 
 # C-Tunnel (optional, CTUNNEL_LINK): its manager and engine, built from the pinned release.
 # https://github.com/CIAUB/C-Tunnel (AGPL-3.0). The commit is checked, go.sum checks the modules.
@@ -156,7 +200,7 @@ RUN set -eux; \
 FROM alpine:3 AS ctunnel-no
 RUN mkdir /out
 
-FROM ctunnel-${WITH_CTUNNEL} AS ctunnel
+FROM ctunnel-${BUILD_CTUNNEL} AS ctunnel
 
 # EZTunnel (optional, EZTUNNEL_CODE): built from the pinned release, with ez-config (ours), which does
 # what its interactive manager does with a pairing code. https://github.com/B3hnamR/EZTunnel (AGPL-3.0).
@@ -179,7 +223,7 @@ RUN set -eux; \
 
 FROM alpine:3 AS eztunnel-no
 RUN mkdir /out
-FROM eztunnel-${WITH_EZTUNNEL} AS eztunnel
+FROM eztunnel-${BUILD_EZTUNNEL} AS eztunnel
 
 # The image that runs.
 FROM ghcr.io/mhsanaei/3x-ui:latest
@@ -247,12 +291,20 @@ RUN set -eux; \
 # (REBECCA_NODE_VERSION=v1.10.2, say, builds that one instead).
 # Xray: pinned, and rebecca.sha256 holds its checksums: to move to another version, change it here
 # and put the new checksums in that file.
+# Built only for XRAY_PANEL=rebecca (or WITH_REBECCA=yes).
+ARG WITH_REBECCA
+ARG XRAY_PANEL
 ARG REBECCA_NODE_VERSION=latest
 ARG REBECCA_XRAY_VERSION=v26.11.9
 COPY rebecca/rebecca.sha256 /tmp/rebecca/rebecca.sha256
 # The release feed changes when a new node is published, so a build cache never keeps an old one.
 ADD https://github.com/rebeccapanel/rebecca-node/releases.atom /tmp/rebecca/releases.atom
 RUN set -eux; \
+    want="$WITH_REBECCA"; \
+    if [ -z "$want" ]; then \
+      case "$(printf '%s' "$XRAY_PANEL" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in rebecca*) want=yes ;; esac; \
+    fi; \
+    if [ "$want" != yes ]; then echo "rebecca-node is not built (XRAY_PANEL is not rebecca)"; rm -rf /tmp/rebecca; exit 0; fi; \
     case "$(uname -m)" in \
       x86_64|amd64)  ARCH=amd64; XRAY_ASSET=Xray-linux-64.zip ;; \
       aarch64|arm64) ARCH=arm64; XRAY_ASSET=Xray-linux-arm64-v8a.zip ;; \
@@ -293,13 +345,12 @@ RUN set -eux; \
     python3 -c 'import json, re, ssl, subprocess'; \
     cd /; rm -rf /tmp/rebecca
 
-COPY --from=slipgate / /opt/slipgate
+COPY --from=slipgate /out/ /opt/slipgate/
 COPY slipgate/start.sh /usr/local/bin/slipgate-start.sh
 COPY --chmod=0755 slipgate/links.sh /usr/local/bin/slipgate-links
 COPY --chmod=0755 slipgate/masterdns-info.sh /usr/local/bin/masterdns-info
 COPY slipgate/panel-slipgate.conf /usr/local/share/backpack-railway/
-COPY --from=goose /goose-server /usr/local/bin/goose-server
-COPY --from=goose /src/apps_script/Code.gs /usr/local/share/backpack-railway/goose-Code.gs
+COPY --from=goose /out/ /
 COPY --chmod=0755 goose/start.sh /usr/local/bin/goose-start.sh
 COPY --chmod=0755 goose/info.sh /usr/local/bin/goose-info
 COPY goose/panel-goose.conf /usr/local/share/backpack-railway/
@@ -313,11 +364,11 @@ COPY --chmod=0755 eztunnel/start.sh /usr/local/bin/eztunnel-start.sh
 COPY --chmod=0755 --from=soarclient /out/ /usr/local/share/bprw/clients/
 COPY --chmod=0755 --from=noizclient /out/ /usr/local/share/bprw/clients/
 COPY --chmod=0755 --from=slipstream /out/ /usr/local/share/bprw/clients/
-COPY --chmod=0755 --from=masterdns /masterdnsvpn-client /usr/local/share/bprw/clients/
+COPY --chmod=0755 --from=mdclient /out/ /usr/local/share/bprw/clients/
 # vaydns-client (also speaks DNSTT): the official release binary (amd64, like SlipGate itself)
-ARG WITH_DNS
+ARG BUILD_DNS
 RUN set -eux; \
-    if [ "$WITH_DNS" = yes ] && [ "$(uname -m)" = x86_64 ]; then \
+    if [ "$BUILD_DNS" = yes ] && [ "$(uname -m)" = x86_64 ]; then \
       mkdir -p /usr/local/share/bprw/clients; cd /usr/local/share/bprw/clients; \
       curl -fsSL -o vaydns-client https://github.com/net2share/vaydns/releases/download/v0.4.0/vaydns-client-linux-amd64; \
       echo "f34f06e2fc0c4b82cfcc4eba2fefb5522ce021eb6fc55c9e04dbe7b58fae67ad  vaydns-client" | sha256sum -c -; \
@@ -325,13 +376,13 @@ RUN set -eux; \
     fi
 # The NaiveProxy client is the binary BackPack's helpers already installed above.
 RUN set -eux; \
-    if [ "$WITH_DNS" = yes ]; then \
+    if [ "$BUILD_DNS" = yes ]; then \
       mkdir -p /usr/local/share/bprw/clients; \
       cp /usr/local/lib/backpack/helpers/naive/*/naive /usr/local/share/bprw/clients/naive-client; \
     fi
 # fail the build, not the deploy, if the binaries cannot run on this image
-ARG WITH_EZTUNNEL
-RUN if [ "$WITH_EZTUNNEL" = yes ]; then eztunnel --version; fi
+ARG BUILD_EZTUNNEL
+RUN if [ "$BUILD_EZTUNNEL" = yes ]; then eztunnel --version; fi
 COPY system/fake_systemctl.sh /usr/bin/systemctl
 COPY system/fake_journalctl.sh /usr/bin/journalctl
 COPY backpack/apply-link.sh /usr/local/bin/apply-link.sh

@@ -20,6 +20,8 @@
 | **Blitz.cloud** | طبق قوانینش مجاز نیست | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (اختیاری) | فقط Fly.io | [SlipGate](#slipgate) |
 
+> **بیلد سبک:** بخش‌های اختیاری (EZTunnel، C-Tunnel، کلاینت‌های DNS، SlipGate، Goose و نود ربکا) فقط وقتی ساخته می‌شوند که متغیرشان ست شده باشد. Railway متغیرها را موقع بیلد می‌بیند. Fly با `fly deploy` ساده نمی‌بیند: `[build.args]` را در `fly.toml` بگذارید (مثل `WITH_REBECCA = "yes"`) یا از `deploy/fly-deploy.sh` استفاده کنید.
+
 ## فهرست
 
 - [این پروژه چه کار می‌کند؟](#این-پروژه-چه-کار-میکند)

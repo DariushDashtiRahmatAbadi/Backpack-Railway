@@ -18,6 +18,8 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 | **Blitz.cloud** | Not allowed by its terms | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (optional) | Fly.io only | [SlipGate](#slipgate) |
 
+> **Lean builds:** optional parts (EZTunnel, C-Tunnel, DNS clients, SlipGate, Goose, the Rebecca node) are built only when their variable is set. Railway sees variables while building. A plain `fly deploy` does not: add `[build.args]` to `fly.toml` (e.g. `WITH_REBECCA = "yes"`) or use `deploy/fly-deploy.sh`.
+
 ## Contents
 
 - [What does this project do?](#what-does-this-project-do)

@@ -34,6 +34,11 @@ swap_size_mb = 512
 
 [build]
   dockerfile = "Dockerfile"
+  # Optional parts are built only when asked for. A plain `fly deploy` (or Fly's GitHub integration)
+  # cannot see secrets while building, so name them here (deploy/fly-deploy.sh does it by itself):
+  # [build.args]
+  #   WITH_REBECCA = "yes"     # XRAY_PANEL=rebecca
+  #   WITH_EZTUNNEL = "yes"    # also: WITH_CTUNNEL, WITH_DNS, WITH_SLIPGATE, WITH_GOOSE
 
 # If the container ever exits, bring it back (the default only retries a few times).
 [[restart]]
