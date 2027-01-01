@@ -40,6 +40,7 @@
 #   CTUNNEL_LINK      optional: a ctunnel://... link of a Reverse layer-4 method (C-Tunnel next to
 #                     BackPack). The app keeps it; "off" turns it off.
 #   CTUNNEL_TEST_LINK optional: a ctunnel-test://... link; runs C-Tunnel's connection test.
+#   BPRW_LINK         optional: the bprw://... link of the Iran-side CLI (cli/bprw.py; off turns it off)
 #   EZTUNNEL_CODE     optional: the ezt1-... pairing code of a Reverse tunnel made on the Iran server
 #                     (EZTunnel next to BackPack). The app keeps it; "off" turns it off.
 #   FLY_APP_NAME      app name: lowercase letters, digits and dashes, unique on all of Fly.io
@@ -208,7 +209,7 @@ if [ -n "${REBECCA_CONTROL_BOOTSTRAP:-}" ]; then
 fi
 secrets=()
 set_names=()   # only these are printed: a value may hold a private key
-for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE \
+for name in BPRW_LINK TUNNEL_LINK TEST_LINK PANEL_PASSWORD CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE \
             XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT \
             REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP \
             SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN GOOSE \
@@ -259,7 +260,25 @@ if ! grep -q "^app = \"$APP\"\$" "$CFG" || ! grep -q "^primary_region = \"$REGIO
 fi
 grep -q "^[[:space:]]*memory = \"${VM_MEMORY}mb\"\$" "$CFG" || die "fly.toml must keep the 'memory = ...' line of its [[vm]] section."
 
-args=(deploy --config "$CFG" --app "$APP" --remote-only --ha=false)
+# The Iran-side CLI writes the cores it uses into its link; cores it does not use are not built.
+with_ez=yes with_ct=yes with_dns=yes
+cores=$(printf '%s' "${BPRW_LINK:-}" | python3 -I -c 'import base64, json, sys
+raw = "".join(sys.stdin.read().split()).strip(chr(34) + chr(39))
+if raw.startswith("bprw://"):
+    raw = raw[7:]
+    print(" ".join(json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))).get("c", [])))' 2>/dev/null || true)
+if [ -n "$cores" ]; then
+    case " $cores " in *" eztunnel "*) ;; *) with_ez=no ;; esac
+    case " $cores " in *" ctunnel "*) ;; *) with_ct=no ;; esac
+    case " $cores " in *" dns "*) ;; *) with_dns=no ;; esac
+fi
+# EZTunnel of EZTUNNEL_CODE is the same program, whatever the link says.
+if [ -n "${EZTUNNEL_CODE:-}" ] || grep -qw EZTUNNEL_CODE <<<"$app_secrets"; then with_ez=yes; fi
+# The same for C-Tunnel's own links.
+if [ -n "${CTUNNEL_LINK:-}${CTUNNEL_TEST_LINK:-}" ] || grep -qwE 'CTUNNEL_LINK|CTUNNEL_TEST_LINK' <<<"$app_secrets"; then with_ct=yes; fi
+
+args=(deploy --config "$CFG" --app "$APP" --remote-only --ha=false
+      --build-arg "WITH_EZTUNNEL=$with_ez" --build-arg "WITH_CTUNNEL=$with_ct" --build-arg "WITH_DNS=$with_dns")
 # --env and the edited config only last for one deploy, so both always match each other.
 if [ -n "${PANEL_PORT:-}" ]; then
     args+=(--env "PANEL_PORT=$PANEL_PORT")

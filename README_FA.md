@@ -493,6 +493,70 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 
 ---
 
+## خط فرمان سرور ایران (bprw)
+
+تونل‌ها را از سرور ایران تست کن و بساز. سرور خارج فقط یک متغیر می‌خواهد: `BPRW_LINK`.
+
+روی سرور ایران (Python 3.8 به بالا و openssl):
+
+```bash
+curl -fsSLo bprw https://raw.githubusercontent.com/DariushDashtiRahmatAbadi/Backpack-Railway/main/cli/bprw.py
+sudo python3 bprw install
+sudo bprw
+```
+
+منو: تست (همه یا انتخابی با space)، ساخت درختی تونل (هسته ← خانواده ← متد ← پورت‌ها) و مدیریت. حرکت با فلش، انتخاب با Enter، برگشت با q. آی‌پی سرور خودکار پیدا می‌شود.
+
+### وب پنل
+
+```bash
+sudo bprw panel
+```
+
+آدرس و رمز پنل را چاپ می‌کند (پورت 7788، HTTPS با گواهی خود سرور، پس مرورگر یک بار هشدار می‌دهد). در پنل: ساخت، توقف، ری‌استارت، حذف و لاگ تونل‌ها، تست انتخابی، لینک سرور خارج و تنظیمات. رمز دلخواه: `--password`، پورت: `--port`.
+
+### هر تونل یک سرویس جدا
+
+هر تونل پروسس خودش را دارد (`bprw-tunnel@NAME`) و چند تونل هم‌زمان کار می‌کنند. سرویس `bprw` کنترل و پنل را اجرا می‌کند. بدون systemd: `sudo bprw daemon`.
+
+### فقط هسته‌های لازم
+
+```bash
+sudo bprw install --cores backpack,eztunnel   # backpack، eztunnel، dns
+```
+
+(یا منوی Cores و تنظیمات پنل.) هستهٔ انتخاب‌نشده روی ایران نصب نمی‌شود و در ایمیج سرور خارج هم ساخته نمی‌شود، پس دیپلوی سریع‌تر است. این انتخاب داخل لینک است؛ بعد از تغییرش لینک جدید را در `BPRW_LINK` بگذار و دوباره دیپلوی کن. BackPack سرور خارج همیشه ساخته می‌شود.
+
+بدون منو:
+
+```bash
+sudo bprw link                         # اگر آی‌پی اشتباه بود: --host <IP>
+sudo bprw test                         # همه
+sudo bprw test --only eztunnel,backpack/wsmux
+sudo bprw apply best --ports 443,8443=2053
+```
+
+- لینک را در متغیر `BPRW_LINK` سرور خارج (Fly یا Railway) بگذار. لینک رمز است؛ جایی منتشرش نکن.
+- در فایروال سرور ایران باز باشد: TCP 7788 (پنل) و 8880، و TCP/UDP 8881 و 8901 به بعد (یکی برای هر تونل)، به‌علاوهٔ پورت‌هایی که فوروارد می‌کنی.
+- تست‌ها پشت سر هم اجرا می‌شوند. تست از پنل تونل‌ها را قطع نمی‌کند؛ `bprw test` در خط فرمان سرویس `bprw` را موقتاً متوقف می‌کند.
+- `8443=2053` یعنی پورت 8443 ایران به پورت 2053 سرور خارج برود.
+- فعلاً فقط فوروارد TCP.
+
+**تونل‌های SlipGate و DNS** (۱۳ متد: DNSTT، NoizDNS، VayDNS، Slipstream، Soar، NaiveProxy، MasterDnsVPN؛ NaiveProxy روی TCP 443 سرور خارج است، نه DNS): سرور خارج باید روی Fly با `SLIPGATE_DOMAIN` باشد (بخش SlipGate). کلاینت‌ها و تنظیمات آن‌ها از طریق همان لینک از سرور خارج گرفته می‌شوند؛ کار دستی لازم نیست.
+
+- تست، آن‌ها را هم اجرا می‌کند: `sudo bprw test --only dns`
+- ساخت، یک پراکسی SOCKS5 روی سرور ایران می‌دهد: `sudo bprw apply dns/vaydns-socks --listen 127.0.0.1:1080`
+- اگر DNS پیش‌فرض کار نکرد، از منوی «DNS resolvers» ریزالور دیگری بده.
+- روی سرور ایران `ssh` و برای Slipstream اوبونتو 22.04 به بالا لازم است.
+
+### تازه‌ها در نسخهٔ 0.1.0
+
+- ساخت تونل درختی است: هسته ← خانواده ← متد (فلش‌ها و Enter).
+- `sudo bprw qr` و دکمهٔ «لینک‌ها و QR» در پنل: لینک `BPRW_LINK`، پراکسی‌های SOCKS5 و بعد از تست DNS، لینک‌های `slipnet://`.
+- متدها: ۲۰ متد BackPack، ۵ متد EZTunnel، ۱۴ متد C-Tunnel و ۱۳ متد SlipGate/MasterDNS.
+- اضافه نشده: تونل‌های Direct بک‌پک (روی Fly و Railway کار نمی‌کنند) و GooseRelay (به Apps Script خودتان نیاز دارد).
+- `pck` تست نشده است.
+
 ## تنظیم پورت‌ها
 
 در ایران، **Forwarded Ports** مشخص می‌کند هر پورت بیرونی به کدام پورت **داخل کانتینر** برود:

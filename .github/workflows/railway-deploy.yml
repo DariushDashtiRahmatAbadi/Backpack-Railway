@@ -56,6 +56,10 @@ on:
         description: "EZTunnel pairing code ezt1-... (empty = secret EZTUNNEL_CODE; off turns it off)"
         type: string
         required: false
+      bprw_link:
+        description: "Iran CLI link bprw://... (empty = secret BPRW_LINK; off turns it off)"
+        type: string
+        required: false
       tunnel_link:
         description: "Setup Link backpack://... (empty = secret TUNNEL_LINK)"
         type: string
@@ -119,7 +123,7 @@ jobs:
       # Values typed into the form are hidden in the logs before any step can print them.
       - name: Hide secret values
         run: |
-          jq -r '.inputs // {} | [.ctunnel_link, .ctunnel_test_link, .eztunnel_code, .tunnel_link, .test_link, .panel_password, .rebecca_node_bundle, .rebecca_control_bootstrap] | .[] | select(. != null and . != "")' "$GITHUB_EVENT_PATH" |
+          jq -r '.inputs // {} | [.bprw_link, .ctunnel_link, .ctunnel_test_link, .eztunnel_code, .tunnel_link, .test_link, .panel_password, .rebecca_node_bundle, .rebecca_control_bootstrap] | .[] | select(. != null and . != "")' "$GITHUB_EVENT_PATH" |
           while IFS= read -r value; do
               echo "::add-mask::${value//'%'/%25}"
           done
@@ -139,6 +143,7 @@ jobs:
           CTUNNEL_LINK: ${{ inputs.ctunnel_link || secrets.CTUNNEL_LINK }}
           CTUNNEL_TEST_LINK: ${{ inputs.ctunnel_test_link || secrets.CTUNNEL_TEST_LINK }}
           EZTUNNEL_CODE: ${{ inputs.eztunnel_code || secrets.EZTUNNEL_CODE }}
+          BPRW_LINK: ${{ inputs.bprw_link || secrets.BPRW_LINK }}
           TUNNEL_LINK: ${{ inputs.tunnel_link || secrets.TUNNEL_LINK }}
           TEST_LINK: ${{ inputs.test_link || secrets.TEST_LINK }}
           PANEL_PASSWORD: ${{ inputs.panel_password || secrets.PANEL_PASSWORD }}
