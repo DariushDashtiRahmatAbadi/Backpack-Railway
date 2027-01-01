@@ -21,8 +21,8 @@ jobs:
         include:
           - {name: bprw-linux-amd64, runner: ubuntu-22.04, image: "python:3.11-buster"}
           - {name: bprw-linux-arm64, runner: ubuntu-22.04-arm, image: "python:3.11-buster"}
-          - {name: bprw-linux-amd64-musl, runner: ubuntu-22.04, image: "python:3.11-alpine"}
-          - {name: bprw-linux-arm64-musl, runner: ubuntu-22.04-arm, image: "python:3.11-alpine"}
+          - {name: bprw-linux-amd64-musl, runner: ubuntu-22.04, image: "python:3.11-alpine3.18"}
+          - {name: bprw-linux-arm64-musl, runner: ubuntu-22.04-arm, image: "python:3.11-alpine3.18"}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
