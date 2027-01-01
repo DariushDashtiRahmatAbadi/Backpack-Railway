@@ -1,0 +1,68 @@
+# Builds the single-file bprw for Linux and attaches it to a release when you publish one.
+# It can also be run by hand for an existing release (Actions → Release binaries → Run workflow).
+name: Release binaries
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v0.1.1
+        required: true
+permissions:
+  contents: read
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: bprw-linux-amd64, runner: ubuntu-22.04, image: "python:3.11-buster"}
+          - {name: bprw-linux-arm64, runner: ubuntu-22.04-arm, image: "python:3.11-buster"}
+          - {name: bprw-linux-amd64-musl, runner: ubuntu-22.04, image: "python:3.11-alpine"}
+          - {name: bprw-linux-arm64-musl, runner: ubuntu-22.04-arm, image: "python:3.11-alpine"}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Build
+        run: docker run --rm -v "$PWD:/src" -w /src ${{ matrix.image }} sh scripts/build-binary.sh ${{ matrix.name }}
+      - name: Test on other distributions
+        run: |
+          case "${{ matrix.name }}" in
+            *musl) images="alpine:3.18 alpine:3" ;;
+            *) images="ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 debian:10-slim debian:12-slim almalinux:8 almalinux:9" ;;
+          esac
+          for image in $images; do
+            echo "::group::$image"
+            # debian 10 has left the ordinary mirrors
+            fix=true
+            [ "$image" != debian:10-slim ] || fix="sed -i -e 's/deb.debian.org/archive.debian.org/g' -e 's/security.debian.org/archive.debian.org/g' -e '/-updates/d' /etc/apt/sources.list"
+            timeout 600 docker run --rm -v "$PWD:/src" -w /src "$image" sh -c "$fix && sh scripts/test-binary.sh dist/${{ matrix.name }}"
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+  attach:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum bprw-linux-* > SHA256SUMS
+          gh release upload "$TAG" bprw-linux-* SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

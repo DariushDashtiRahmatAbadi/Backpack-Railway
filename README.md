@@ -437,6 +437,8 @@ Without `NET_ADMIN` and `/dev/net/tun` the log shows `/dev/net/tun does not exis
 
 ## Iran-side CLI (bprw)
 
+Releases also carry `bprw` as one file that needs no Python (`bprw-linux-amd64`, `-arm64`, and `-musl` variants for Alpine): download it, `chmod +x`, then `sudo ./bprw-linux-amd64 install`. The glibc files need glibc 2.28 or newer (Debian 10, Ubuntu 20.04, AlmaLinux 8).
+
 Test and build tunnels from the Iran server. The foreign server needs one variable: `BPRW_LINK`.
 
 On the Iran server (Python 3.8+ and openssl):

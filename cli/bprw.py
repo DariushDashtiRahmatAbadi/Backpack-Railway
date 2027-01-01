@@ -17,7 +17,7 @@ import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, url
 
 ROOT = os.geteuid() == 0
 BIN_DIR = os.environ.get("BPRW_BIN", "")
-VERSION = "0.1.0"        # of bprw itself; releases are tagged v<VERSION>
+VERSION = "0.1.1"        # of bprw itself; releases are tagged v<VERSION>
 EZ_VERSION = "v0.18.0"   # the same release the image builds
 CT_VERSION = "v2.2.1"    # the same C-Tunnel release the image builds
 MB = 1024 * 1024
@@ -41,6 +41,30 @@ def say(msg=""):
 
 def die(msg):
     sys.exit("error: " + msg)
+
+
+FROZEN = bool(getattr(sys, "frozen", False))   # the single-file build made for releases
+PROGRAM = sys.executable if FROZEN else os.path.realpath(__file__)
+SELF = [PROGRAM] if FROZEN else [sys.executable, PROGRAM]   # how this program starts itself again
+
+
+def prepare_frozen():
+    """The single-file build carries its own libraries: other programs must not get them."""
+    original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    if original is None:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    else:
+        os.environ["LD_LIBRARY_PATH"] = original
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"   # a copy of itself unpacks its own files
+    # the built-in OpenSSL looks for certificates where the build system keeps them
+    for path in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem"):
+        if os.path.exists(path):
+            os.environ.setdefault("SSL_CERT_FILE", path)
+            break
+
+
+if FROZEN:
+    prepare_frozen()
 
 
 def data_dir():
@@ -490,7 +514,7 @@ class DnsTunnel:
                "BPRW_SSH_PASSWORD": info["password"]}
         host, _, port = inner.rpartition(":")
         if self.through_proxy:   # naive's local port is a SOCKS5 proxy: ssh asks it for the server's sshd
-            pipe = " ".join(shlex.quote(x) for x in (sys.executable, os.path.abspath(__file__), "socks-pipe", port))
+            pipe = " ".join(shlex.quote(x) for x in (*SELF, "socks-pipe", port))
             extra, host, port = ["-o", f"ProxyCommand={pipe} %h %p"], SSH_HOST, "22"
         else:
             extra = []
@@ -1514,7 +1538,7 @@ Description={description}
 After=network-online.target
 
 [Service]
-ExecStart={python} {script} {command}
+ExecStart={program} {command}
 Environment=BPRW_DATA={data}
 Restart=always
 RestartSec=3
@@ -1531,8 +1555,8 @@ def install_service():
     for unit, description, command in (("bprw.service", "Backpack-Railway panel", "daemon"),
                                        ("bprw-tunnel@.service", "Backpack-Railway tunnel %i", "run %i")):
         with open("/etc/systemd/system/" + unit, "w") as f:
-            f.write(UNIT.format(description=description, python=sys.executable, command=command,
-                                script=os.path.realpath(__file__), data=data_dir()))
+            f.write(UNIT.format(description=description, program=" ".join(SELF), command=command,
+                                data=data_dir()))
     subprocess.run(["systemctl", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "enable", "bprw"], check=True, capture_output=True)
     subprocess.run(["systemctl", "restart", "bprw"], check=True)
@@ -1584,7 +1608,7 @@ class Runner:
                 if alive:
                     self.stop(name)
                 self.children[name] = subprocess.Popen(
-                    [sys.executable, os.path.realpath(__file__), "run", name], stdin=subprocess.DEVNULL,
+                    [*SELF, "run", name], stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "BPRW_DATA": data_dir()})
             self.gen[name] = t["gen"]
 
@@ -2154,10 +2178,11 @@ def cmd_install(args):
     if "dns" in cores:
         say("The DNS clients are copied from the foreign server at the first DNS test.")
     if ROOT:
-        here, there = os.path.realpath(__file__), "/usr/local/bin/bprw"
+        here, there = PROGRAM, "/usr/local/bin/bprw"
         if here != there:
-            shutil.copyfile(here, there)
-            os.chmod(there, 0o755)
+            shutil.copyfile(here, there + ".new")   # a running bprw cannot be written over
+            os.chmod(there + ".new", 0o755)
+            os.replace(there + ".new", there)
     say("Installed: " + ", ".join(cores))
 
 

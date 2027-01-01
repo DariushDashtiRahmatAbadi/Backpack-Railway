@@ -495,6 +495,8 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 
 ## خط فرمان سرور ایران (bprw)
 
+در هر ریلیز، فایل تکی `bprw` هم هست که Python لازم ندارد (`bprw-linux-amd64`، `bprw-linux-arm64` و نسخه‌های `-musl` برای Alpine): دانلود کنید، `chmod +x` بزنید و `sudo ./bprw-linux-amd64 install` را اجرا کنید. نسخه‌های معمولی glibc 2.28 یا بالاتر می‌خواهند (Debian 10، Ubuntu 20.04، AlmaLinux 8).
+
 تونل‌ها را از سرور ایران تست کن و بساز. سرور خارج فقط یک متغیر می‌خواهد: `BPRW_LINK`.
 
 روی سرور ایران (Python 3.8 به بالا و openssl):
