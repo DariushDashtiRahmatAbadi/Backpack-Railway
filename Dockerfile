@@ -300,9 +300,9 @@ COPY rebecca/rebecca.sha256 /tmp/rebecca/rebecca.sha256
 # The release feed changes when a new node is published, so a build cache never keeps an old one.
 ADD https://github.com/rebeccapanel/rebecca-node/releases.atom /tmp/rebecca/releases.atom
 RUN set -eux; \
-    want="$WITH_REBECCA"; \
+    want="${WITH_REBECCA:-}"; \
     if [ -z "$want" ]; then \
-      case "$(printf '%s' "$XRAY_PANEL" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in rebecca*) want=yes ;; esac; \
+      case "$(printf '%s' "${XRAY_PANEL:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in rebecca*) want=yes ;; esac; \
     fi; \
     if [ "$want" != yes ]; then echo "rebecca-node is not built (XRAY_PANEL is not rebecca)"; rm -rf /tmp/rebecca; exit 0; fi; \
     case "$(uname -m)" in \
