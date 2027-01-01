@@ -1,6 +1,7 @@
 # Which optional cores of the Iran-side CLI are built (the deploy scripts read them from BPRW_LINK).
 # "no" skips the stage that compiles them, which makes the build much shorter.
 ARG WITH_EZTUNNEL=yes
+ARG WITH_CTUNNEL=yes
 ARG WITH_DNS=yes
 
 # Stage 1 - a glibc runtime, nothing else. BackPack's NaiveProxy and sing-box helpers are built for glibc,
@@ -140,7 +141,7 @@ RUN set -eux; \
 
 # C-Tunnel (optional, CTUNNEL_LINK): its manager and engine, built from the pinned release.
 # https://github.com/CIAUB/C-Tunnel (AGPL-3.0). The commit is checked, go.sum checks the modules.
-FROM golang:1.26-alpine AS ctunnel
+FROM golang:1.26-alpine AS ctunnel-yes
 
 ARG CTUNNEL_VERSION=v2.2.1
 ARG CTUNNEL_COMMIT=b7b51733196f0b24d09fa5c5ba55b206dee26439
@@ -151,6 +152,11 @@ RUN set -eux; \
     cd /src; \
     [ "$(git rev-parse HEAD)" = "$CTUNNEL_COMMIT" ]; \
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/ctunnel ./cmd/ctunnel-engine
+
+FROM alpine:3 AS ctunnel-no
+RUN mkdir /out
+
+FROM ctunnel-${WITH_CTUNNEL} AS ctunnel
 
 # EZTunnel (optional, EZTUNNEL_CODE): built from the pinned release, with ez-config (ours), which does
 # what its interactive manager does with a pairing code. https://github.com/B3hnamR/EZTunnel (AGPL-3.0).

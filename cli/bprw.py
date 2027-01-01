@@ -12,17 +12,21 @@ try:
 except ImportError:
     termios = None
 import select as select_io
-import argparse, base64, hashlib, hmac, http.server, ipaddress, json, os, platform, queue, re, secrets, shlex, shutil, signal, socket
-import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, urllib.parse, urllib.request
+import argparse, base64, glob, hashlib, hmac, http.server, ipaddress, json, os, platform, queue, re, secrets, shlex, shutil, signal, socket
+import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, urllib.parse, urllib.request, zipfile
 
 ROOT = os.geteuid() == 0
 BIN_DIR = os.environ.get("BPRW_BIN", "")
 EZ_VERSION = "v0.18.0"   # the same release the image builds
+CT_VERSION = "v2.2.1"    # the same C-Tunnel release the image builds
 MB = 1024 * 1024
 
 CORES = {
-    "backpack": ["tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "stealth"],
+    "backpack": ["tcp", "tcpmux", "stripe", "stealth", "pck", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "udp",
+                 "xdi", "sudoku", "ledger", "tide", "chameleon", "naive", "xhttp", "vision"],
     "eztunnel": ["tcp", "tcp-plain", "kcp", "ws", "http"],
+    "ctunnel": ["tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "faketcp",
+                "quic-datagram", "atlas", "helios", "game-kcp"],
     # DNS tunnels: the servers run on the foreign server (SlipGate and MasterDnsVPN), the clients here
     "dns": ["dnstt-socks", "dnstt-ssh", "noizdns-socks", "noizdns-ssh", "vaydns-socks", "vaydns-ssh",
             "slipstream-socks", "slipstream-ssh", "soar-direct", "soar-ssh", "naive-socks", "naive-ssh", "masterdns"],
@@ -62,6 +66,7 @@ def load(name):
 
 
 def has_binary(core):
+    core = "ctunnel-engine" if core == "ctunnel" else core
     for p in (os.path.join(BIN_DIR, core) if BIN_DIR else "", os.path.join(data_dir(), "bin", core), shutil.which(core)):
         if p and os.access(p, os.X_OK):
             return p
@@ -78,17 +83,204 @@ def toml(section, values):
     return f"[{section}]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in values.items())
 
 
+# Methods that are BackPack's tcpmux with one more line on both sides.
+MUX_EXTRA = {"stripe": 'speed = "stripe"\n', **{m: f'encryption = "{m}"\n' for m in ("sudoku", "ledger", "tide", "chameleon")}}
+HTTPS_METHODS = ("naive", "xhttp", "vision")   # BackPack's TCP engine inside a helper program
+# The helpers, the same pinned releases as backpack/helpers.sh: version, then per CPU the file and its SHA-256.
+HELPERS = {
+    "sing-box": ("v1.14.2", "SagerNet/sing-box", {
+        "amd64": ("sing-box-1.14.2-linux-amd64.tar.gz", "a684484d7477d1437282ee411f4d131d0340aaad60a7868841ebd5d87dd8a0c6"),
+        "arm64": ("sing-box-1.14.2-linux-arm64.tar.gz", "b43a1fb1bda131c6653576741ce527eb2bdeab7c9308ca90ee8b972abb7e4a7f")}),
+    "xray": ("v26.3.27", "XTLS/Xray-core", {
+        "amd64": ("Xray-linux-64.zip", "23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae"),
+        "arm64": ("Xray-linux-arm64-v8a.zip", "4d30283ae614e3057f730f67cd088a42be6fdf91f8639d82cb69e48cde80413c")}),
+}
+
+
+def helper(name):
+    """A helper of the HTTPS methods on the Iran server, downloaded the first time it is needed."""
+    for folder in (BIN_DIR, os.path.join(data_dir(), "bin")):
+        path = folder and os.path.join(folder, name)
+        if path and os.access(path, os.X_OK):
+            return path
+    version, repo, files = HELPERS[name]
+    asset, digest = files[{"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine()) or die("unsupported CPU")]
+    say(f"downloading {asset}")
+    folder = os.path.join(data_dir(), "bin")
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = os.path.join(tmp, asset)
+        urllib.request.urlretrieve(f"https://github.com/{repo}/releases/download/{version}/{asset}", archive)
+        with open(archive, "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != digest:
+                die(f"{asset}: wrong checksum")
+        if asset.endswith(".zip"):
+            with zipfile.ZipFile(archive) as z, open(os.path.join(tmp, name), "wb") as out:
+                out.write(z.read(name))
+        else:
+            with tarfile.open(archive) as t:
+                for member in t.getmembers():
+                    base = os.path.basename(member.name)
+                    if base in (name, "libcronet.so") and member.isfile():
+                        with open(os.path.join(tmp, base), "wb") as out:
+                            shutil.copyfileobj(t.extractfile(member), out)
+        for base in (name, "libcronet.so"):
+            if os.path.exists(os.path.join(tmp, base)):
+                shutil.move(os.path.join(tmp, base), os.path.join(folder, base))
+    os.chmod(os.path.join(folder, name), 0o755)
+    return os.path.join(folder, name)
+
+
+def https_certificate(name):
+    """A self-signed certificate for this name or address; the foreign side is given the public half."""
+    folder = os.path.join(data_dir(), "certs")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    crt, key = os.path.join(folder, name + ".crt"), os.path.join(folder, name + ".key")
+    if not (os.path.exists(crt) and os.path.exists(key)):
+        try:
+            ipaddress.ip_address(name)
+            alt = "IP:" + name
+        except ValueError:
+            alt = "DNS:" + name
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                        "-nodes", "-days", "825", "-subj", "/CN=" + name, "-addext", "subjectAltName=" + alt,
+                        "-addext", "extendedKeyUsage=serverAuth", "-keyout", key, "-out", crt],
+                       check=True, capture_output=True)
+        os.chmod(key, 0o600)
+    return crt, key
+
+
+def vision_cover():
+    """A real site, reachable from here with TLS 1.3 and HTTP/2, whose handshake Vision shows."""
+    chosen = os.environ.get("BPRW_VISION_COVER")
+    if chosen:
+        return chosen
+    for name in ("www.microsoft.com", "www.bing.com", "www.apple.com"):
+        try:
+            context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_3
+            context.set_alpn_protocols(["h2"])
+            with context.wrap_socket(socket.create_connection((name, 443), 6), server_hostname=name) as s:
+                if s.selected_alpn_protocol() == "h2":
+                    return name + ":443"
+        except OSError:
+            pass
+    raise RuntimeError("no cover site for Vision is reachable (set BPRW_VISION_COVER=host:443)")
+
+
+def https_configs(method, host, port, secret, maps):
+    """Native (sing-box here, NaiveProxy there), XHTTP and Vision (Xray on both). Everything that the two
+    sides must agree on follows from the tunnel's secret, so the same tunnel is the same after a restart."""
+    def derive(label, n=32):
+        return hashlib.sha256(f"{label}:{secret}".encode()).hexdigest()[:n]
+
+    inner = f"127.0.0.1:{20000 + int(derive('inner', 8), 16) % 10000}"
+    server = {"bind_addr": inner, "transport": "tcp", "token": secret, "ports": [f"{a}={b}" for a, b in maps]}
+    client = {"remote_addr": inner, "transport": "tcp", "token": secret, "connection_pool": 8, "retry_interval": 2}
+    ca = None
+    if method == "naive":
+        crt, key = https_certificate(host)
+        user, password = "bp" + derive("user", 8), derive("password", 24)
+        outside = {"binary": helper("sing-box"), "listen": f"0.0.0.0:{port}", "username": user,
+                   "password": password, "certificate": crt, "key": key}
+        inside = {"binary": "@naive@", "server": f"{host}:{port}", "username": user, "password": password,
+                  "ca_file": "@ca@"}
+        section, ca = "naive", crt
+    else:
+        h = derive("uuid")
+        uuid = f"{h[:8]}-{h[8:12]}-4{h[13:16]}-8{h[17:20]}-{h[20:32]}"
+        program = helper("xray")
+        inside = {"binary": "@xray@", "server": f"{host}:{port}", "mode": method, "uuid": uuid}
+        outside = {"binary": program, "listen": f"0.0.0.0:{port}", "mode": method, "uuid": uuid}
+        if method == "xhttp":
+            name = "www.bing.com"
+            crt, key = https_certificate(name)
+            path = "/" + derive("path", 16)
+            outside.update(server_name=name, path=path, certificate=crt, key=key)
+            inside.update(server_name=name, path=path, ca_file="@ca@")
+            ca = crt
+        else:
+            cover = vision_cover()
+            name = cover.rsplit(":", 1)[0]
+            private = base64.urlsafe_b64encode(hashlib.sha256(f"x25519:{secret}".encode()).digest()).decode().rstrip("=")
+            out = subprocess.run([program, "x25519", "-i", private], capture_output=True, text=True).stdout
+            values = dict(line.split(":", 1) for line in out.splitlines() if ":" in line)
+            public = next((v.strip() for k, v in values.items() if "public" in k.lower()), None)
+            private = next((v.strip() for k, v in values.items() if "private" in k.lower()), private)
+            if not public:
+                raise RuntimeError("xray did not make the Vision key")
+            outside.update(server_name=name, private_key=private, target=cover, short_id=derive("short", 16))
+            inside.update(server_name=name, public_key=public, short_id=derive("short", 16))
+        section = "xray"
+    client_text = toml("client", client) + toml("client." + section, inside)
+    if ca:
+        with open(ca, "rb") as f:
+            client_text += "# bprw-ca: " + base64.b64encode(f.read()).decode() + "\n"
+    return toml("server", server) + toml("server." + section, outside), client_text
+
+
+def local_helpers(config, folder):
+    """On the foreign server: put this image's helper programs and the tunnel's CA where its config says."""
+    for name in ("naive", "xray"):
+        if f"@{name}@" in config:
+            found = sorted(glob.glob(os.path.join(os.environ.get("BPRW_HELPERS", "/usr/local/lib/backpack/helpers"),
+                                                  name, "*", name)))
+            if not found:
+                raise RuntimeError(f"this server has no {name} helper")
+            config = config.replace(f"@{name}@", found[-1])
+    ca = re.search(r"(?m)^# bprw-ca: (\S+)$", config)
+    if ca:
+        path = os.path.join(folder, "ca.pem")
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(ca.group(1)))
+        config = config.replace("@ca@", path)
+    return config
+
+
+CT_PINNED = ("quic-datagram", "atlas", "helios")   # C-Tunnel methods that need a pinned TLS 1.3 listener
+
+
+def identity_pin():
+    """The SHA-256 of this server's public key, which C-Tunnel's pinned methods check."""
+    public = subprocess.run(["openssl", "x509", "-in", certificate()[0], "-pubkey", "-noout"],
+                            check=True, capture_output=True).stdout
+    der = subprocess.run(["openssl", "pkey", "-pubin", "-outform", "DER"], input=public,
+                         check=True, capture_output=True).stdout
+    return hashlib.sha256(der).hexdigest()
+
+
+def ctunnel_configs(method, host, port, secret, maps):
+    """The env files of C-Tunnel's engine: reverse, so this server listens and the foreign one dials."""
+    name = "bp" + hashlib.sha256(secret.encode()).hexdigest()[:8]
+    forwards = " ".join(f"{a.rsplit(':', 1)[1]}={b.rsplit(':', 1)[1]}" for a, b in maps)
+
+    def env(role, **more):
+        values = {"NAME": name, "DEV": "ct-" + name, "ROLE": role, "KIND": method, "PORT": port,
+                  "SECRET": secret, "REVERSE": 1, "PROFILE": "turbo", "FORWARDS": forwards, **more}
+        return "".join(f'{k}="{v}"\n' for k, v in values.items())
+
+    pinned = method in CT_PINNED
+    return (env("iran", **({"STREAM_TLS": 1} if pinned else {})),
+            env("kharej", REMOTE_IP=host, **({"STREAM_TLS": 1, "STREAM_PIN": identity_pin()} if pinned else {})))
+
+
 def configs(spec, host, port, secret, maps):
     """maps: [(listen on Iran, target on the foreign server)] -> (iran config, foreign config)."""
     core, method = spec.split("/", 1)
+    if core == "ctunnel":
+        return ctunnel_configs(method, host, port, secret, maps)
+    if core == "backpack" and method in HTTPS_METHODS:
+        return https_configs(method, host, port, secret, maps)
     if core == "backpack":
+        extra = MUX_EXTRA.get(method, "")
+        method = "tcpmux" if extra else method
         server = {"bind_addr": f"0.0.0.0:{port}", "transport": method, "token": secret,
                   "ports": [f"{a}={b}" for a, b in maps], "log_level": "info"}
         if method in ("wss", "wssmux", "quic"):
             server["tls_cert"], server["tls_key"] = certificate()
         client = {"remote_addr": f"{host}:{port}", "transport": method, "token": secret,
                   "connection_pool": 8, "retry_interval": 2, "log_level": "info"}
-        return toml("server", server), toml("client", client)
+        return toml("server", server) + extra, toml("client", client) + extra
     server = {"mode": "server", "tunnel_key": secret,
               "listeners": [{"addr": f"0.0.0.0:{port}", "transport": method,
                              "maps": [{"type": "tcp", "bind": a, "target": b} for a, b in maps]}]}
@@ -99,6 +291,8 @@ def configs(spec, host, port, secret, maps):
 
 
 def new_secret(spec):
+    if spec.startswith("ctunnel/"):
+        return secrets.token_hex(32)
     if not spec.startswith("eztunnel/"):
         return secrets.token_hex(24)
     # EZTunnel's own key format: 24 symbols and a check symbol (its src/tunnel_key.rs)
@@ -116,11 +310,17 @@ class Tunnel:
             raise ValueError("unknown tunnel " + spec)
         core = spec.split("/")[0]
         self.dir = tempfile.mkdtemp(prefix="bprw-")
-        path = os.path.join(self.dir, "config." + ("toml" if core == "backpack" else "json"))
+        path = os.path.join(self.dir, "config." + {"backpack": "toml", "ctunnel": "env"}.get(core, "json"))
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:   # it holds the key
-            f.write(config)
+            f.write(local_helpers(config, self.dir) if core == "backpack" else config)
+        if core == "ctunnel" and 'ROLE="iran"' in config and 'STREAM_TLS="1"' in config:
+            identity = os.path.join(self.dir, "transport-identity.pem")
+            with os.fdopen(os.open(identity, os.O_WRONLY | os.O_CREAT, 0o600), "wb") as f:
+                for part in certificate():
+                    with open(part, "rb") as source:
+                        f.write(source.read())
         self.log = log or os.path.join(self.dir, "log")
-        args = [binary(core), "-c" if core == "backpack" else "--config", path]
+        args = [binary(core), {"backpack": "-c", "ctunnel": "-config"}.get(core, "--config"), path]
         self.proc = subprocess.Popen(args, stdout=open(self.log, "wb"), stderr=subprocess.STDOUT, cwd=self.dir)
 
     def tail(self, secret="", lines=3):
@@ -703,7 +903,20 @@ def serve_target():
             threading.Thread(target=handle, args=(c,), daemon=True).start()
 
     threading.Thread(target=loop, daemon=True).start()
-    return srv.getsockname()[1]
+    number = srv.getsockname()[1]
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.bind(("127.0.0.1", number))
+
+    def echo():
+        while True:
+            try:
+                data, peer = udp.recvfrom(2048)
+                udp.sendto(data, peer)
+            except OSError:
+                time.sleep(0.1)
+
+    threading.Thread(target=echo, daemon=True).start()
+    return number
 
 
 def read_exact(f, n):
@@ -754,6 +967,26 @@ def measure(port, size, tunnel, wait=30):
     return {"ms": round(statistics.median(rtt), 1), "down": round(down, 1), "up": round(up, 1)}
 
 
+def measure_udp(port, tunnel, wait=30):
+    """Datagrams only: the round trip, no speed."""
+    end, rtt = time.time() + wait, []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(2)
+        while len(rtt) < 5:
+            if tunnel.proc.poll() is not None:
+                raise RuntimeError("the core stopped on the Iran server")
+            if time.time() > end:
+                raise RuntimeError("no datagrams come back through the tunnel")
+            probe, start = os.urandom(900), time.monotonic()
+            try:
+                sock.sendto(probe, ("127.0.0.1", port))
+                if sock.recv(2048) == probe:
+                    rtt.append((time.monotonic() - start) * 1000)
+            except OSError:
+                time.sleep(0.3)
+    return {"ms": round(statistics.median(rtt), 1), "down": "-", "up": "-"}
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -769,7 +1002,8 @@ def run_one(spec, cfg, agent, size):
         server, client = configs(spec, cfg["host"], cfg["tunnel_port"], secret, [(f"127.0.0.1:{local}", target)])
         tunnel = Tunnel(spec, server)
         agent.call(cmd="start", id="test", spec=spec, config=client)
-        return {"spec": spec, "ok": True, **measure(local, size, tunnel)}
+        result = measure_udp(local, tunnel) if spec == "backpack/udp" else measure(local, size, tunnel)
+        return {"spec": spec, "ok": True, **result}
     except (RuntimeError, OSError) as e:
         log = tunnel.tail(secret) if tunnel else ""
         if isinstance(e, ConnectionError):
@@ -825,7 +1059,7 @@ def table(results):
 
 def best(results):
     """The fastest port tunnel; a DNS tunnel (much slower, a proxy) only when nothing else works."""
-    good = [r for r in results if r["ok"]]
+    good = [r for r in results if r["ok"] and r["spec"] != "backpack/udp"]
     good = [r for r in good if not r["spec"].startswith("dns/")] or good
     return max(good, key=lambda r: (min(r["down"], r["up"]), -r["ms"]))["spec"] if good else None
 
@@ -1636,6 +1870,11 @@ def fetch(base, asset, member, dest):
         with open(path, "rb") as f:
             if hashlib.sha256(f.read()).hexdigest() != want:
                 die("checksum mismatch for " + asset)
+        if member is None:   # the asset is the program itself
+            shutil.copyfile(path, dest + ".tmp")
+            os.chmod(dest + ".tmp", 0o755)
+            os.replace(dest + ".tmp", dest)
+            return
         with tarfile.open(path) as t:
             entry = next(m for m in t.getmembers() if m.isfile() and os.path.basename(m.name) == member)
             with t.extractfile(entry) as src, open(dest + ".tmp", "wb") as out:
@@ -1662,6 +1901,9 @@ def cmd_install(args):
     if "eztunnel" in cores:
         fetch(f"https://github.com/B3hnamR/EZTunnel/releases/download/{EZ_VERSION}", f"eztunnel-linux-{ez_arch}.tar.gz",
               "eztunnel", os.path.join(bin_dir, "eztunnel"))
+    if "ctunnel" in cores:
+        fetch(f"https://github.com/CIAUB/C-Tunnel/releases/download/{CT_VERSION}", f"ctunnel-engine-linux-{arch}",
+              None, os.path.join(bin_dir, "ctunnel-engine"))
     if "dns" in cores:
         say("The DNS clients are copied from the foreign server at the first DNS test.")
     if ROOT:
@@ -1775,15 +2017,20 @@ def ask(question, default=""):
 
 
 FAMILIES = [   # how the build branches: core -> family -> method
-    ("backpack", [("TCP", ["tcp", "tcpmux", "stealth"]), ("WebSocket", ["ws", "wss", "wsmux", "wssmux"]),
-                  ("UDP-based", ["kcp", "quic"])]),
+    ("backpack", [("TCP", ["tcp", "tcpmux", "stripe", "stealth", "pck"]), ("WebSocket", ["ws", "wss", "wsmux", "wssmux"]),
+                  ("UDP-based", ["kcp", "quic", "udp"]),
+                  ("HTTPS", ["naive", "xhttp", "vision"]), ("ICMP", ["xdi"]),
+                  ("Experimental", ["sudoku", "ledger", "tide", "chameleon"])]),
     ("eztunnel", [("TCP", ["tcp", "tcp-plain"]), ("WebSocket / HTTP", ["ws", "http"]), ("UDP-based", ["kcp"])]),
+    ("ctunnel", [("TCP", ["tcp", "tcpmux", "pck"]), ("WebSocket", ["ws", "wsmux", "wss", "wssmux"]),
+                 ("UDP-based", ["udp", "udpmux", "faketcp", "quic-datagram"]),
+                 ("Native", ["atlas", "helios", "game-kcp"])]),
     ("dns", [("DNSTT / VayDNS", ["dnstt-socks", "dnstt-ssh", "vaydns-socks", "vaydns-ssh"]),
              ("NoizDNS", ["noizdns-socks", "noizdns-ssh"]), ("NaiveProxy", ["naive-socks", "naive-ssh"]),
              ("Slipstream", ["slipstream-socks", "slipstream-ssh"]), ("Soar", ["soar-direct", "soar-ssh"]),
              ("MasterDnsVPN", ["masterdns"])]),
 ]
-NAMES = {"backpack": "BackPack", "eztunnel": "EZTunnel", "dns": "SlipGate / DNS tunnels"}
+NAMES = {"backpack": "BackPack", "eztunnel": "EZTunnel", "ctunnel": "C-Tunnel", "dns": "SlipGate / DNS tunnels"}
 
 
 def result_note(spec, results):
@@ -1993,7 +2240,7 @@ def main():
     p = argparse.ArgumentParser(prog="bprw", description="Backpack-Railway tunnels, driven from the Iran server")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("install")
-    s.add_argument("--cores", help="what this server uses: backpack,eztunnel,dns")
+    s.add_argument("--cores", help="what this server uses: backpack,eztunnel,ctunnel,dns")
     s.set_defaults(run=cmd_install)
     s = sub.add_parser("panel")
     s.add_argument("--port", type=int), s.add_argument("--password")
