@@ -62,6 +62,23 @@ RUN set -eux; \
     mkdir /out; cp target/release/slipstream-client /out/; \
     strip /out/slipstream-client
 
+# NoizDNS (https://github.com/anonvector/noizdns) also ships its client only as a library; its dnstt
+# fork (https://github.com/anonvector/dnstt) sits next to it. Both at the commits SlipNet uses.
+FROM golang:1.26-alpine AS noizclient-yes
+ARG NOIZDNS_COMMIT=17ac5cf4e45cd09fa6f4bde09362e334dc4b8b55
+ARG DNSTT_COMMIT=51bdba3948d44b3175bc88ea40b2116bb9daff07
+RUN set -eux; \
+    apk add --no-cache git; \
+    fetch() { git init -q "/src/$1"; git -C "/src/$1" fetch -q --depth 1 "https://github.com/anonvector/$1" "$2"; \
+              git -C "/src/$1" checkout -q FETCH_HEAD; }; \
+    fetch noizdns "$NOIZDNS_COMMIT"; fetch dnstt "$DNSTT_COMMIT"
+COPY cli/noizdns-client/main.go /src/noizdns/cmd/noizdns-client/main.go
+RUN cd /src/noizdns && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/noizdns-client ./cmd/noizdns-client
+
+FROM alpine:3 AS noizclient-no
+RUN mkdir /out
+FROM noizclient-${WITH_DNS} AS noizclient
+
 FROM alpine:3 AS soarclient-no
 RUN mkdir /out
 FROM alpine:3 AS slipstream-no
@@ -288,6 +305,7 @@ COPY --from=eztunnel /out/ /usr/local/bin/
 COPY --chmod=0755 cli/bprw.py /usr/local/bin/bprw
 COPY --chmod=0755 eztunnel/start.sh /usr/local/bin/eztunnel-start.sh
 COPY --chmod=0755 --from=soarclient /out/ /usr/local/share/bprw/clients/
+COPY --chmod=0755 --from=noizclient /out/ /usr/local/share/bprw/clients/
 COPY --chmod=0755 --from=slipstream /out/ /usr/local/share/bprw/clients/
 COPY --chmod=0755 --from=masterdns /masterdnsvpn-client /usr/local/share/bprw/clients/
 # vaydns-client (also speaks DNSTT): the official release binary (amd64, like SlipGate itself)
@@ -298,6 +316,12 @@ RUN set -eux; \
       curl -fsSL -o vaydns-client https://github.com/net2share/vaydns/releases/download/v0.4.0/vaydns-client-linux-amd64; \
       echo "f34f06e2fc0c4b82cfcc4eba2fefb5522ce021eb6fc55c9e04dbe7b58fae67ad  vaydns-client" | sha256sum -c -; \
       chmod 0755 vaydns-client; \
+    fi
+# The NaiveProxy client is the binary BackPack's helpers already installed above.
+RUN set -eux; \
+    if [ "$WITH_DNS" = yes ]; then \
+      mkdir -p /usr/local/share/bprw/clients; \
+      cp /usr/local/lib/backpack/helpers/naive/*/naive /usr/local/share/bprw/clients/naive-client; \
     fi
 # fail the build, not the deploy, if the binaries cannot run on this image
 ARG WITH_EZTUNNEL

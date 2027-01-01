@@ -542,7 +542,7 @@ sudo bprw apply best --ports 443,8443=2053
 - `8443=2053` یعنی پورت 8443 ایران به پورت 2053 سرور خارج برود.
 - فعلاً: ۹ متد BackPack و ۵ متد EZTunnel، فقط فوروارد TCP.
 
-**تونل‌های DNS** (DNSTT، VayDNS، Slipstream، Soar، MasterDnsVPN): سرور خارج باید روی Fly با `SLIPGATE_DOMAIN` باشد (بخش SlipGate). کلاینت‌ها و تنظیمات آن‌ها از طریق همان لینک از سرور خارج گرفته می‌شوند؛ کار دستی لازم نیست.
+**تونل‌های SlipGate و DNS** (۱۳ متد: DNSTT، NoizDNS، VayDNS، Slipstream، Soar، NaiveProxy، MasterDnsVPN؛ NaiveProxy روی TCP 443 سرور خارج است، نه DNS): سرور خارج باید روی Fly با `SLIPGATE_DOMAIN` باشد (بخش SlipGate). کلاینت‌ها و تنظیمات آن‌ها از طریق همان لینک از سرور خارج گرفته می‌شوند؛ کار دستی لازم نیست.
 
 - تست، آن‌ها را هم اجرا می‌کند: `sudo bprw test --only dns`
 - ساخت، یک پراکسی SOCKS5 روی سرور ایران می‌دهد: `sudo bprw apply dns/vaydns-socks --listen 127.0.0.1:1080`

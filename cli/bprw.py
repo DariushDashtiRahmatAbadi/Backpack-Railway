@@ -12,7 +12,7 @@ try:
 except ImportError:
     termios = None
 import select as select_io
-import argparse, base64, hashlib, hmac, http.server, ipaddress, json, os, platform, queue, re, secrets, shutil, signal, socket
+import argparse, base64, hashlib, hmac, http.server, ipaddress, json, os, platform, queue, re, secrets, shlex, shutil, signal, socket
 import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, urllib.parse, urllib.request
 
 ROOT = os.geteuid() == 0
@@ -24,8 +24,8 @@ CORES = {
     "backpack": ["tcp", "tcpmux", "ws", "wss", "wsmux", "wssmux", "kcp", "quic", "stealth"],
     "eztunnel": ["tcp", "tcp-plain", "kcp", "ws", "http"],
     # DNS tunnels: the servers run on the foreign server (SlipGate and MasterDnsVPN), the clients here
-    "dns": ["dnstt-socks", "dnstt-ssh", "vaydns-socks", "vaydns-ssh", "slipstream-socks", "slipstream-ssh",
-            "soar-direct", "soar-ssh", "masterdns"],
+    "dns": ["dnstt-socks", "dnstt-ssh", "noizdns-socks", "noizdns-ssh", "vaydns-socks", "vaydns-ssh",
+            "slipstream-socks", "slipstream-ssh", "soar-direct", "soar-ssh", "naive-socks", "naive-ssh", "masterdns"],
 }
 ALL = [f"{c}/{m}" for c, ms in CORES.items() for m in ms]
 
@@ -139,19 +139,20 @@ class Tunnel:
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
-# --- DNS tunnels: client side (Iran) -----------------------------------------------------------
+# --- DNS tunnels (and SlipGate's NaiveProxy): client side (Iran) -----------------------------------------------------------
 # Here the direction is the other way round: SlipGate and MasterDnsVPN serve on the foreign server,
 # and this server runs their clients, which give a local SOCKS5 proxy. The clients and their settings
 # come from the foreign server over the link, so nothing has to be downloaded from GitHub.
-DNS_CLIENTS = ["vaydns-client", "slipstream-client", "soar-client", "masterdnsvpn-client"]
+DNS_CLIENTS = ["vaydns-client", "slipstream-client", "soar-client", "masterdnsvpn-client", "noizdns-client",
+               "naive-client"]
 SSH_HOST = "127.0.0.2"   # where the foreign server's tunnel sshd listens
 
 
 def client_of(method):
     if method == "masterdns":
         return "masterdnsvpn-client"
-    return {"dnstt": "vaydns-client", "vaydns": "vaydns-client",
-            "slipstream": "slipstream-client", "soar": "soar-client"}[method.split("-")[0]]
+    return {"dnstt": "vaydns-client", "vaydns": "vaydns-client", "noizdns": "noizdns-client",
+            "slipstream": "slipstream-client", "soar": "soar-client", "naive": "naive-client"}[method.split("-")[0]]
 
 
 def resolvers():
@@ -204,6 +205,7 @@ class DnsTunnel:
         method = spec.split("/")[1]
         self.dir = tempfile.mkdtemp(prefix="bprw-")
         self.log, self.procs, self.auth, self.ssh = log or os.path.join(self.dir, "log"), [], None, None
+        self.through_proxy = method == "naive-ssh"
         host, _, port = listen.rpartition(":")
         program = binary(client_of(method))
         if method == "masterdns":
@@ -212,7 +214,12 @@ class DnsTunnel:
         tag = info["tunnels"].get(method) or die(f"the foreign server does not run {method}")
         kind, backend = method.split("-")
         inner = f"127.0.0.1:{free_port()}" if backend == "ssh" else listen
-        if kind in ("dnstt", "vaydns"):
+        if kind == "naive":
+            args = self.naive(program, info, tag, inner, backend)
+        elif kind == "noizdns":
+            args = [program, "-domain", tag["domain"], "-pubkey", tag["pubkey"], "-udp", ",".join(servers),
+                    "-listen", inner]
+        elif kind in ("dnstt", "vaydns"):
             args = [program, "-pubkey", tag["pubkey"], "-domain", tag["domain"], "-listen", inner]
             for r in servers:
                 args += ["-udp", r]
@@ -246,6 +253,18 @@ class DnsTunnel:
             f.write("\n".join(servers) + "\n")
         return [program, "-config", config, "-resolvers", listing]
 
+    def naive(self, program, info, tag, listen, backend):
+        """NaiveProxy goes straight to the foreign server's HTTPS port; the password stays in a 0600 file."""
+        def login(value):
+            return urllib.parse.quote(value, safe="")
+
+        creds = f"{login(info['user'])}:{login(info['password'])}@"
+        config = os.path.join(self.dir, "naive.json")
+        with os.fdopen(os.open(config, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+            json.dump({"listen": f"socks://{creds if backend == 'socks' else ''}{listen}",
+                       "proxy": f"https://{creds}{tag['domain']}"}, f)
+        return [program, config]
+
     def start(self, args, env=None, own_session=False):
         with open(self.log, "ab") as log:
             self.procs.append(subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -269,7 +288,12 @@ class DnsTunnel:
         env = {**os.environ, "SSH_ASKPASS": askpass, "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": ":0",
                "BPRW_SSH_PASSWORD": info["password"]}
         host, _, port = inner.rpartition(":")
-        self.start(["ssh", "-F", "/dev/null", "-N", "-D", listen, "-p", port, "-l", info["user"],
+        if self.through_proxy:   # naive's local port is a SOCKS5 proxy: ssh asks it for the server's sshd
+            pipe = " ".join(shlex.quote(x) for x in (sys.executable, os.path.abspath(__file__), "socks-pipe", port))
+            extra, host, port = ["-o", f"ProxyCommand={pipe} %h %p"], SSH_HOST, "22"
+        else:
+            extra = []
+        self.start(["ssh", *extra, "-F", "/dev/null", "-N", "-D", listen, "-p", port, "-l", info["user"],
                     "-o", "HostKeyAlias=bprw", "-o", f"UserKnownHostsFile={known}", "-o", "StrictHostKeyChecking=yes",
                     "-o", "PreferredAuthentications=password", "-o", "PubkeyAuthentication=no",
                     "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", host], env,
@@ -358,6 +382,22 @@ def http_through(port, auth, url, timeout, upload=0):
             raise OSError("the download was cut")
         end = time.monotonic()
     return got, first - start, end - start
+
+
+def cmd_socks_pipe(args):
+    """stdin/stdout to host:port through a local SOCKS5 proxy (ssh's ProxyCommand)."""
+    sock, f = socks_open(args.proxy, None, args.host, args.port, 30)
+    sock.settimeout(None)
+
+    def up():
+        while data := os.read(0, 65536):
+            sock.sendall(data)
+        sock.shutdown(socket.SHUT_WR)
+
+    threading.Thread(target=up, daemon=True).start()
+    while data := f.read1(65536):
+        while data:
+            data = data[os.write(1, data):]
 
 
 def measure_dns(port, tunnel, wait=45):
@@ -456,6 +496,10 @@ def dns_info():
             info["masterdns"] = text("masterdns", "client_config.toml")
         elif t["transport"] in ("dnstt", "vaydns", "soar"):
             info["tunnels"][t["tag"]] = {"domain": t["domain"], "pubkey": t[t["transport"]]["public_key"]}
+            if t["transport"] == "dnstt":   # the same server answers NoizDNS clients
+                info["tunnels"]["noiz" + "dns-" + t["tag"].split("-")[1]] = info["tunnels"][t["tag"]]
+        elif t["transport"] == "naive":
+            info["tunnels"][t["tag"]] = {"domain": t["domain"]}
         elif t["transport"] == "slipstream":
             info["tunnels"][t["tag"]] = {"domain": t["domain"], "cert": text("certs", t["domain"] + ".crt")}
     for name in DNS_CLIENTS:
@@ -910,7 +954,8 @@ def add_tunnel(spec, ports=None, listen=None, port=None):
             host, _, number = listen.rpartition(":")
             if host not in ("127.0.0.1", "0.0.0.0") or not number.isdigit() or not 0 < int(number) < 65536:
                 die("the proxy address is 127.0.0.1:PORT or 0.0.0.0:PORT")
-            if host == "0.0.0.0" and method not in ("dnstt-socks", "vaydns-socks", "slipstream-socks"):
+            if host == "0.0.0.0" and method not in ("dnstt-socks", "noizdns-socks", "vaydns-socks",
+                                                  "slipstream-socks", "naive-socks"):
                 die("this tunnel's proxy has no password: keep it on 127.0.0.1")
             if int(number) in used:
                 die(f"port {number} is already used")
@@ -1734,10 +1779,11 @@ FAMILIES = [   # how the build branches: core -> family -> method
                   ("UDP-based", ["kcp", "quic"])]),
     ("eztunnel", [("TCP", ["tcp", "tcp-plain"]), ("WebSocket / HTTP", ["ws", "http"]), ("UDP-based", ["kcp"])]),
     ("dns", [("DNSTT / VayDNS", ["dnstt-socks", "dnstt-ssh", "vaydns-socks", "vaydns-ssh"]),
+             ("NoizDNS", ["noizdns-socks", "noizdns-ssh"]), ("NaiveProxy", ["naive-socks", "naive-ssh"]),
              ("Slipstream", ["slipstream-socks", "slipstream-ssh"]), ("Soar", ["soar-direct", "soar-ssh"]),
              ("MasterDnsVPN", ["masterdns"])]),
 ]
-NAMES = {"backpack": "BackPack", "eztunnel": "EZTunnel", "dns": "DNS tunnels"}
+NAMES = {"backpack": "BackPack", "eztunnel": "EZTunnel", "dns": "SlipGate / DNS tunnels"}
 
 
 def result_note(spec, results):
@@ -1953,6 +1999,11 @@ def main():
     s.add_argument("--port", type=int), s.add_argument("--password")
     s.set_defaults(run=cmd_panel)
     sub.add_parser("daemon").set_defaults(run=cmd_daemon)
+    s = sub.add_parser("socks-pipe")   # used by ssh itself
+    s.add_argument("proxy", type=int)
+    s.add_argument("host")
+    s.add_argument("port", type=int)
+    s.set_defaults(run=cmd_socks_pipe)
     s = sub.add_parser("run")
     s.add_argument("name")
     s.set_defaults(run=cmd_run)

@@ -462,7 +462,7 @@ Every tunnel is its own process (`bprw-tunnel@NAME`), so several run at once; th
 - Tests from the panel leave running tunnels alone; `bprw test` on the command line stops the `bprw` service until it ends.
 - For now: 9 BackPack methods and 5 EZTunnel methods, TCP forwarding only.
 
-**DNS tunnels** (DNSTT, VayDNS, Slipstream, Soar, MasterDnsVPN) need the foreign server on Fly.io with `SLIPGATE_DOMAIN` (see SlipGate). Their clients and settings come over the same link.
+**SlipGate and DNS tunnels** (13 methods: DNSTT, NoizDNS, VayDNS, Slipstream, Soar, NaiveProxy, MasterDnsVPN; NaiveProxy uses TCP 443 of the foreign server, not DNS) need the foreign server on Fly.io with `SLIPGATE_DOMAIN` (see SlipGate). Their clients and settings come over the same link.
 
 - `sudo bprw test --only dns`
 - `sudo bprw apply dns/vaydns-socks --listen 127.0.0.1:1080` gives a SOCKS5 proxy on the Iran server.
