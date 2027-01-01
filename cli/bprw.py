@@ -17,6 +17,7 @@ import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, url
 
 ROOT = os.geteuid() == 0
 BIN_DIR = os.environ.get("BPRW_BIN", "")
+VERSION = "0.1.0"        # of bprw itself; releases are tagged v<VERSION>
 EZ_VERSION = "v0.18.0"   # the same release the image builds
 CT_VERSION = "v2.2.1"    # the same C-Tunnel release the image builds
 MB = 1024 * 1024
@@ -702,6 +703,15 @@ def dns_info():
             info["tunnels"][t["tag"]] = {"domain": t["domain"]}
         elif t["transport"] == "slipstream":
             info["tunnels"][t["tag"]] = {"domain": t["domain"], "cert": text("certs", t["domain"] + ".crt")}
+    title = ""
+    for line in text("links.txt").splitlines():
+        line = line.strip()
+        found = re.search(r"slipnet://[A-Za-z0-9+/=_-]+", line)
+        if found:
+            info.setdefault("links", []).append([title or "client", found.group()])
+            title = ""
+        elif line:
+            title = re.sub(r"[\[\]]", "", line).strip(" :")[:60]
     for name in DNS_CLIENTS:
         try:
             with open(os.path.join(CLIENT_DIR, name), "rb") as f:
@@ -718,6 +728,219 @@ def client_chunk(name, offset):
     with open(os.path.join(CLIENT_DIR, name), "rb") as f:
         f.seek(int(offset))
         return base64.b64encode(f.read(512 * 1024)).decode()
+
+
+# --- QR codes (byte mode, error correction L; no extra package needed) --------------------------
+QR_ECC = [7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30,
+          30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]
+QR_BLOCKS = [1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17,
+             18, 19, 19, 20, 21, 22, 24, 25]
+
+
+def qr_raw_modules(version):
+    result = (16 * version + 128) * version + 64
+    if version >= 2:
+        n = version // 7 + 2
+        result -= (25 * n - 10) * n - 55
+        if version >= 7:
+            result -= 36
+    return result
+
+
+def gf_mul(x, y):
+    z = 0
+    for i in range(7, -1, -1):
+        z = (z << 1) ^ ((z >> 7) * 0x11D)
+        z ^= ((y >> i) & 1) * x
+    return z
+
+
+def rs_remainder(data, degree):
+    divisor, root = [0] * (degree - 1) + [1], 1
+    for _ in range(degree):
+        for j in range(degree):
+            divisor[j] = gf_mul(divisor[j], root) ^ (divisor[j + 1] if j + 1 < degree else 0)
+        root = gf_mul(root, 2)
+    result = [0] * degree
+    for byte in data:
+        factor = byte ^ result.pop(0)
+        result.append(0)
+        for i, d in enumerate(divisor):
+            result[i] ^= gf_mul(d, factor)
+    return result
+
+
+def qr_matrix(text):
+    """The QR code of a text: a square list of rows of booleans (True is dark)."""
+    data = text.encode()
+    for version in range(1, 41):
+        capacity = qr_raw_modules(version) // 8 - QR_ECC[version - 1] * QR_BLOCKS[version - 1]
+        count_bits = 8 if version < 10 else 16
+        if 4 + count_bits + 8 * len(data) <= capacity * 8:
+            break
+    else:
+        raise ValueError("too long for a QR code")
+    bits = "0100" + format(len(data), f"0{count_bits}b") + "".join(format(b, "08b") for b in data)
+    bits += "0" * min(4, capacity * 8 - len(bits))
+    bits += "0" * (-len(bits) % 8)
+    words = [int(bits[i:i + 8], 2) for i in range(0, len(bits), 8)]
+    words += [(0xEC, 0x11)[i % 2] for i in range(capacity - len(words))]
+
+    # split into blocks, add the Reed-Solomon words, interleave
+    ecc, count, raw = QR_ECC[version - 1], QR_BLOCKS[version - 1], qr_raw_modules(version) // 8
+    short, short_len = count - raw % count, raw // count - ecc
+    blocks, at = [], 0
+    for i in range(count):
+        block = words[at:at + short_len + (i >= short)]
+        at += len(block)
+        blocks.append((block, rs_remainder(block, ecc)))
+    stream = [b[i] for i in range(short_len + 1) for b, _ in blocks if i < len(b)]
+    stream += [e[i] for i in range(ecc) for _, e in blocks]
+
+    size = version * 4 + 17
+    grid = [[False] * size for _ in range(size)]
+    fixed = [[False] * size for _ in range(size)]
+
+    def put(x, y, dark):
+        grid[y][x], fixed[y][x] = bool(dark), True
+
+    for i in range(size):   # timing lines
+        put(6, i, i % 2 == 0)
+        put(i, 6, i % 2 == 0)
+    for cx, cy in ((3, 3), (size - 4, 3), (3, size - 4)):   # finder patterns
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                if 0 <= cx + dx < size and 0 <= cy + dy < size:
+                    put(cx + dx, cy + dy, max(abs(dx), abs(dy)) not in (2, 4))
+    if version > 1:   # alignment patterns
+        n = version // 7 + 2
+        step = 26 if version == 32 else (version * 4 + n * 2 + 1) // (n * 2 - 2) * 2
+        places = [6] + [size - 7 - i * step for i in range(n - 1)][::-1]
+        for i, cx in enumerate(places):
+            for j, cy in enumerate(places):
+                if (i, j) not in ((0, 0), (0, n - 1), (n - 1, 0)):
+                    for dy in range(-2, 3):
+                        for dx in range(-2, 3):
+                            put(cx + dx, cy + dy, max(abs(dx), abs(dy)) != 1)
+    if version >= 7:
+        rem = version
+        for _ in range(12):
+            rem = (rem << 1) ^ ((rem >> 11) * 0x1F25)
+        v = version << 12 | rem
+        for i in range(18):
+            a, b = size - 11 + i % 3, i // 3
+            put(a, b, v >> i & 1)
+            put(b, a, v >> i & 1)
+
+    def format_bits(mask):
+        rem = data5 = 1 << 3 | mask   # 01 = level L
+        for _ in range(10):
+            rem = (rem << 1) ^ ((rem >> 9) * 0x537)
+        f = (data5 << 10 | rem) ^ 0x5412
+        bit = lambda i: f >> i & 1
+        for i in range(6):
+            put(8, i, bit(i))
+        put(8, 7, bit(6))
+        put(8, 8, bit(7))
+        put(7, 8, bit(8))
+        for i in range(9, 15):
+            put(14 - i, 8, bit(i))
+        for i in range(8):
+            put(size - 1 - i, 8, bit(i))
+        for i in range(8, 15):
+            put(8, size - 15 + i, bit(i))
+        put(8, size - 8, True)
+
+    format_bits(0)
+    i = 0
+    for right in range(size - 1, 0, -2):   # the data, zigzag from the bottom right
+        if right <= 6:
+            right -= 1
+        for step_ in range(size):
+            for x in (right, right - 1):
+                y = size - 1 - step_ if (right + 1) & 2 == 0 else step_
+                if not fixed[y][x] and i < len(stream) * 8:
+                    grid[y][x] = bool(stream[i >> 3] >> (7 - (i & 7)) & 1)
+                    i += 1
+    masks = [lambda x, y: (x + y) % 2, lambda x, y: y % 2, lambda x, y: x % 3, lambda x, y: (x + y) % 3,
+             lambda x, y: (x // 3 + y // 2) % 2, lambda x, y: x * y % 2 + x * y % 3,
+             lambda x, y: (x * y % 2 + x * y % 3) % 2, lambda x, y: ((x + y) % 2 + x * y % 3) % 2]
+
+    def penalty(g):
+        lines = ["".join("1" if c else "0" for c in row) for row in g]
+        lines += ["".join(col) for col in zip(*lines)]
+        score = sum(len(m.group()) - 2 for line in lines for m in re.finditer(r"0{5,}|1{5,}", line))
+        score += 40 * sum(line.count("00001011101") + line.count("10111010000") for line in lines)
+        score += 3 * sum(g[y][x] == g[y][x + 1] == g[y + 1][x] == g[y + 1][x + 1]
+                         for y in range(size - 1) for x in range(size - 1))
+        dark = sum(map(sum, g))
+        return score + 10 * (abs(dark * 20 - size * size * 10) // (size * size))
+
+    def masked(mask):
+        format_bits(mask)
+        return [[c != (not fixed[y][x] and masks[mask](x, y) == 0) for x, c in enumerate(row)]
+                for y, row in enumerate(grid)]
+
+    return min((masked(m) for m in range(8)), key=penalty)
+
+
+def qr_svg(text):
+    grid = qr_matrix(text)
+    side = len(grid) + 8
+    path = "".join(f"M{x + 4},{y + 4}h1v1h-1z" for y, row in enumerate(grid) for x, dark in enumerate(row) if dark)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}" shape-rendering="crispEdges">'
+            f'<rect width="{side}" height="{side}" fill="#fff"/><path d="{path}" fill="#000"/></svg>')
+
+
+def qr_lines(text):
+    """The QR code for a terminal: two rows per character line, black on white."""
+    grid = qr_matrix(text)
+    side = len(grid) + 4
+    full = [[False] * side] * 2 + [[False] * 2 + row + [False] * 2 for row in grid] + [[False] * side] * 3
+    chars = {(False, False): " ", (True, False): "\u2580", (False, True): "\u2584", (True, True): "\u2588"}
+    return ["\x1b[30;107m" + "".join(chars[p] for p in zip(full[y], full[y + 1])) + "\x1b[0m"
+            for y in range(0, side, 2)]
+
+
+def show_qr(text):
+    try:
+        lines = qr_lines(text)
+    except ValueError as e:
+        return say(f"({e})")
+    width = len(qr_matrix(text)) + 4
+    if shutil.get_terminal_size().columns < width:
+        return say(f"(the terminal is too narrow for this QR code: widen it to {width} columns or use the web panel)")
+    say("\n".join(lines))
+
+
+def links():
+    """Everything a phone or the other server takes: [(id, title, text)]. They hold passwords."""
+    cfg = config()
+    out = [("bprw", "Link of the foreign server (BPRW_LINK)", make_link(cfg))]
+    info = load("dns.json") or {}
+    for name, t in tunnels().items():
+        if t["spec"].startswith("dns/") and t["spec"].endswith("-socks") and info:
+            host, _, port = t["listen"].rpartition(":")
+            host = cfg["host"] if host == "0.0.0.0" else "127.0.0.1"
+            user, password = (urllib.parse.quote(info[k], safe="") for k in ("user", "password"))
+            out.append(("proxy:" + name, f"SOCKS5 proxy of {name}", f"socks5://{user}:{password}@{host}:{port}"))
+    for i, (title, text) in enumerate(info.get("links", [])):
+        out.append((f"slipnet:{i}", "SlipNet: " + title, text))
+    return out
+
+
+def cmd_qr(args):
+    found = links()
+    if args.which:
+        found = [x for x in found if x[0] == args.which or x[0].split(":")[0] == args.which]
+        if not found:
+            die("no such link; 'bprw qr' lists them")
+    elif len(found) > 1:
+        say("Links:\n" + "\n".join(f"  {i:<12}{title}" for i, title, _ in found))
+        return say("\nShow one with: bprw qr <name>")
+    for _, title, text in found:
+        say(f"\n{title}\n{text}\n")
+        show_qr(text)
 
 
 # --- control channel ---------------------------------------------------------------------------
@@ -1586,6 +1809,15 @@ def start_panel(daemon):
             try:
                 if page == "api/state":
                     return self.send(200, panel_state(daemon))
+                if page == "api/links":
+                    out = []
+                    for _, title, text in links():
+                        try:
+                            svg = qr_svg(text)
+                        except ValueError:
+                            svg = ""
+                        out.append({"title": title, "text": text, "svg": svg})
+                    return self.send(200, {"links": out})
                 if page == "api/logs":
                     name = urllib.parse.parse_qs(url.query).get("name", [""])[0]
                     return self.send(200, {"log": log_tail(name)})
@@ -1660,15 +1892,17 @@ button{cursor:pointer}button.main{background:var(--accent);border-color:var(--ac
 pre,.ltr{direction:ltr;text-align:left;unicode-bidi:isolate}pre{background:var(--bg);border-radius:8px;padding:8px;overflow:auto;max-height:260px;font-size:12px;white-space:pre-wrap}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-top:1px solid var(--line);padding:4px;text-align:start}
 label{display:inline-flex;gap:4px;align-items:center;margin-inline-end:10px}[hidden]{display:none!important}
-.word{word-break:break-all}
+.word{word-break:break-all}.qr{max-width:280px;background:#fff;border-radius:8px}.qr svg{display:block;width:100%;height:auto}
+details{margin-left:6px}#tree details>*:not(summary){margin-left:14px;border-left:1px solid var(--line);padding-left:8px}summary{cursor:pointer;padding:3px 0}
+.leaf{display:block;border:0;border-radius:6px;padding:3px 8px;text-align:left}.leaf.sel{background:var(--accent);color:var(--card)}
 </style></head><body><main>
 <h1>Backpack-Railway</h1>
 <section id="login"><div class="row"><input id="pw" type="password" class="grow" placeholder="رمز پنل"><button class="main" id="enter">ورود</button></div></section>
 <div id="app" hidden>
-<section><div id="server"></div><div class="row"><button id="showlink">لینک سرور خارج</button></div><pre id="link" hidden></pre></section>
+<section><div id="server"></div><div class="row"><button id="showlink">لینک‌ها و QR</button></div><div id="links" hidden></div></section>
 <section><h2>تونل‌ها</h2><div id="tunnels"></div></section>
-<section><h2>ساخت تونل</h2><div class="row"><select id="core"></select><select id="method" class="ltr"></select>
-<input id="ports" class="grow ltr" placeholder="443,8443=2053"><button class="main" id="add">بساز</button></div>
+<section><h2>ساخت تونل</h2><div id="tree" class="ltr"></div>
+<div class="row"><b id="picked" class="ltr mute">-</b><input id="ports" class="grow ltr" placeholder="443,8443=2053"><button class="main" id="add">بساز</button></div>
 <div class="mute" id="hint"></div></section>
 <section><h2>تست اتصال</h2><div id="specs"></div>
 <div class="row"><button class="main" id="test">تست انتخابی‌ها</button><button id="all">همه/هیچ</button></div>
@@ -1679,7 +1913,7 @@ label{display:inline-flex;gap:4px;align-items:center;margin-inline-end:10px}[hid
 </div></main>
 <script>
 const $=id=>document.getElementById(id), el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-let state=null, drawn="", openLog=null;
+let state=null, drawn="", openLog=null, picked=null;
 async function api(path,body){
   const r=await fetch("api/"+path,body?{method:"POST",headers:{"X-Bprw":"1","Content-Type":"application/json"},body:JSON.stringify(body)}:{});
   const data=await r.json().catch(()=>({}));
@@ -1689,18 +1923,33 @@ async function api(path,body){
 }
 async function act(path,body){try{await api(path,body)}catch(e){alert(e.message)}await refresh()}
 function button(text,fn){const b=el("button",text);b.onclick=fn;return b}
-function methods(){
-  const list=state.families.find(f=>f[0]===$("core").value);
-  $("method").replaceChildren(...(list?list[1]:[]).flatMap(([,ms])=>ms.map(m=>el("option",m))));
-  const dns=$("core").value==="dns";
+function pick(core,method,b){
+  picked={core,spec:core+"/"+method};
+  for(const x of document.querySelectorAll(".leaf"))x.classList.toggle("sel",x===b);
+  $("picked").textContent=picked.spec;
+  const dns=core==="dns";
   $("ports").placeholder=dns?"127.0.0.1:1080":"443,8443=2053";
   $("hint").textContent=dns?"تونل DNS یک پراکسی SOCKS5 می‌دهد. اول یک تست DNS اجرا کن.":"پورت‌های ایران که به سرور خارج فوروارد می‌شوند.";
+}
+function branch(title,nodes){const d=el("details"),box=el("div");box.append(...nodes);d.append(el("summary",title),box);return d}
+function tree(){
+  picked=null; $("picked").textContent="-"; $("hint").textContent="از درخت یک متد را انتخاب کن.";
+  $("tree").replaceChildren(...state.families.map(([c,fams])=>branch(state.names[c],fams.map(([f,ms])=>branch(f,ms.map(m=>{
+    const b=el("button",m,"leaf");b.onclick=()=>pick(c,m,b);return b}))))));
+}
+async function showLinks(){
+  const box=$("links"); box.hidden=!box.hidden; if(box.hidden)return;
+  try{const d=await api("links");
+    box.replaceChildren(...d.links.map(l=>{const q=el("div","","qr");q.innerHTML=l.svg;
+      const copy=button("کپی",()=>navigator.clipboard.writeText(l.text));
+      return branch(l.title,[q,el("pre",l.text,"word"),copy])}));
+    if(box.firstChild)box.firstChild.open=true;
+  }catch(e){alert(e.message)}
 }
 function setup(){
   const key=JSON.stringify([state.cores,state.families]);
   if(key===drawn)return; drawn=key;
-  $("core").replaceChildren(...state.families.map(([c])=>{const o=el("option",state.names[c]);o.value=c;return o}));
-  methods();
+  tree();
   $("specs").replaceChildren(...state.families.map(([c,fams])=>{const box=el("div","","item ltr");box.append(el("b",state.names[c]),el("br"));
     for(const [,ms] of fams)for(const m of ms){const l=el("label"),i=el("input");i.type="checkbox";i.value=c+"/"+m;l.append(i,m);box.append(l)}return box}));
   $("cores").replaceChildren(...state.all_cores.map(c=>{const l=el("label"),i=el("input");i.type="checkbox";i.value=c;i.checked=state.cores.includes(c);l.append(i,state.names[c]);return l}));
@@ -1709,7 +1958,6 @@ function setup(){
 function draw(){
   setup();
   $("server").replaceChildren(el("span","سرور ایران: "),el("b",state.host,"ltr"),el("div",state.foreign?"سرور خارج وصل است":"سرور خارج وصل نیست",state.foreign?"ok":"bad"));
-  $("link").textContent="BPRW_LINK="+state.link; $("link").classList.add("word");
   $("tunnels").replaceChildren(...(state.tunnels.length?state.tunnels.map(t=>{
     const box=el("div","","item"),head=el("div","","row");
     let status=!t.on?"خاموش":t.running?"روشن":"در حال اجرا نیست";
@@ -1736,10 +1984,9 @@ function draw(){
 async function refresh(){try{state=await api("state");$("login").hidden=true;$("app").hidden=false;draw()}catch(e){}}
 $("enter").onclick=async()=>{try{await api("login",{password:$("pw").value});$("pw").value="";await refresh()}catch(e){alert(e.message)}};
 $("pw").onkeydown=e=>{if(e.key==="Enter")$("enter").click()};
-$("core").onchange=methods;
-$("showlink").onclick=()=>$("link").hidden=!$("link").hidden;
-$("add").onclick=()=>{const spec=$("core").value+"/"+$("method").value,v=$("ports").value.trim();
-  act("tunnel",{action:"add",spec,...($("core").value==="dns"?{listen:v}:{ports:v})})};
+$("showlink").onclick=showLinks;
+$("add").onclick=()=>{if(!picked)return alert("اول یک متد را از درخت انتخاب کن.");const v=$("ports").value.trim();
+  act("tunnel",{action:"add",spec:picked.spec,...(picked.core==="dns"?{listen:v}:{ports:v})})};
 $("all").onclick=()=>{const boxes=[...$("specs").querySelectorAll("input")],on=boxes.some(b=>!b.checked);boxes.forEach(b=>b.checked=on)};
 $("test").onclick=()=>{const specs=[...$("specs").querySelectorAll("input:checked")].map(b=>b.value);
   if(!specs.length)return alert("حداقل یک تونل را انتخاب کن.");act("test",{specs})};
@@ -1922,6 +2169,9 @@ def cmd_link(args):
         save("iran.json", {**cfg, "manual": True})
     say(f"This server: {cfg['host']}\n")
     say("BPRW_LINK=" + make_link(cfg))
+    if sys.stdout.isatty():
+        say()
+        show_qr(make_link(cfg))
     say(f"\nCores in this link: {', '.join(enabled_cores())} (the foreign image builds only these).")
     say(f"Open TCP {cfg['port']} and TCP+UDP {cfg['tunnel_port']} on this server's firewall.")
 
@@ -1933,7 +2183,7 @@ def read_key(fd):
         while select_io.select([fd], [], [], 0.05)[0] and len(ch) < 3:
             ch += os.read(fd, 1)
     return {b"\x1b[A": "up", b"\x1bOA": "up", b"k": "up", b"\x1b[B": "down", b"\x1bOB": "down", b"j": "down",
-            b" ": "space", b"\r": "enter", b"\n": "enter", b"\x1b": "back", b"q": "back", b"0": "back",
+            b"\x1b[C": "right", b"\x1bOC": "right", b"\x1b[D": "left", b"\x1bOD": "left", b" ": "space", b"\r": "enter", b"\n": "enter", b"\x1b": "back", b"q": "back", b"0": "back",
             b"\x03": "quit", b"\x04": "quit", b"": "quit", b"a": "all"}.get(ch, ch.decode(errors="ignore"))
 
 
@@ -2087,32 +2337,101 @@ def test_menu():
     cmd_test(argparse.Namespace(only=only, size=4))
 
 
+def tree_rows(nodes, opened, prefix="", path=()):
+    """The visible lines of a tree [(label, value, children)]: [(drawing, label, value, path, has children)]."""
+    rows = []
+    for i, (label, value, children) in enumerate(nodes):
+        last, here = i == len(nodes) - 1, path + (i,)
+        stem = prefix + ("\u2514\u2500 " if last else "\u251c\u2500 ")
+        if children:
+            stem += "\u25be " if here in opened else "\u25b8 "
+        rows.append((stem, label, value, here, bool(children)))
+        if children and here in opened:
+            rows += tree_rows(children, opened, prefix + ("   " if last else "\u2502  "), here)
+    return rows
+
+
+def choose_tree(title, nodes, opened=None):
+    """A tree to walk: enter or right opens a branch, left closes it; enter on a leaf returns its value."""
+    opened = set() if opened is None else opened
+    if not (termios and sys.stdin.isatty() and sys.stdout.isatty()):
+        rows = tree_rows(nodes, AllPaths())
+        values = [v for _, _, v, _, _ in rows if v is not None]
+        say("\n" + title)
+        for stem, label, value, _, _ in rows:
+            say(stem + (f"{values.index(value) + 1}) " if value is not None else "") + label)
+        text = input("Number (0 back): ").strip()
+        return values[int(text) - 1] if text.isdigit() and 0 < int(text) <= len(values) else None
+    at, drawn = (0,), 0
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        attrs = termios.tcgetattr(fd)
+        attrs[3] &= ~termios.ISIG
+        termios.tcsetattr(fd, termios.TCSADRAIN, attrs)
+        sys.stdout.write("\x1b[?25l")
+        while True:
+            rows = tree_rows(nodes, opened)
+            row = next((i for i, r in enumerate(rows) if r[3] == at), 0)
+            stem, label, value, at, branch = rows[row]
+            lines = [f"\x1b[36m{r[0]}\x1b[7m{r[1]}\x1b[0m" if i == row else r[0] + r[1] for i, r in enumerate(rows)]
+            height = max(3, shutil.get_terminal_size().lines - 4)
+            top = max(0, min(row - height // 2, len(lines) - height))
+            frame = [f"\x1b[1m{title}\x1b[0m"] + lines[top:top + height] + [
+                "\x1b[2marrows move | enter open/select | \u2190 close | q back\x1b[0m"]
+            if drawn:
+                sys.stdout.write(f"\x1b[{drawn}F")
+            sys.stdout.write("\x1b[J\x1b[?7l" + "\n".join(frame) + "\n\x1b[?7h")
+            sys.stdout.flush()
+            drawn = len(frame)
+            key = read_key(fd)
+            if key in ("up", "down"):
+                at = rows[(row + (1 if key == "down" else -1)) % len(rows)][3]
+            elif key in ("enter", "space", "right"):
+                if branch:
+                    if at in opened and key != "right":
+                        opened.discard(at)
+                    else:
+                        opened.add(at)
+                elif key != "right":
+                    return value
+            elif key == "left":
+                if branch and at in opened:
+                    opened.discard(at)
+                elif len(at) > 1:
+                    at = at[:-1]
+            elif key == "back":
+                return None
+            elif key == "quit":
+                raise KeyboardInterrupt
+    finally:
+        sys.stdout.write("\x1b[?25h")
+        sys.stdout.flush()
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+class AllPaths:
+    def __contains__(self, path):
+        return True
+
+
 def build_menu():
     """Core -> family -> method -> ports -> confirm; q or 0 goes one branch back."""
     results = load("results.json") or []
     by_spec = {r["spec"]: r for r in results}
     top = best(results)
-    step, core, family, spec, ports, port = 0, None, None, None, None, None
+    step, spec, ports, port = 0, None, None, None
+    opened = set()
     while step >= 0:
         if step == 0:
-            items = [(c, NAMES[c]) for c, _ in FAMILIES if c in enabled_cores()]
+            nodes = [(NAMES[c], None, [(family, None, [(f"{m:<17}{result_note(f'{c}/{m}', by_spec)}", f"{c}/{m}", None)
+                                                      for m in methods]) for family, methods in families])
+                     for c, families in FAMILIES if c in enabled_cores()]
             if top:
-                items.insert(0, ("best", f"Best of the last test: {top}"))
-            core = choose("Build tunnel > core", items)
-            if core == "best":
-                spec, step = top, 3
-            else:
-                step = 1 if core else -1
-        elif step == 1:
-            family = choose(f"Build tunnel > {NAMES[core]} > transport",
-                            [(name, f"{name:<20}{', '.join(ms)}") for name, ms in dict(FAMILIES)[core]])
-            step = 2 if family else 0
-        elif step == 2:
-            method = choose(f"Build tunnel > {NAMES[core]} > {family} > method",
-                            [(m, f"{m:<12}{result_note(f'{core}/{m}', by_spec)}")
-                             for m in dict(dict(FAMILIES)[core])[family]])
-            spec = f"{core}/{method}"
-            step = 3 if method else 1
+                nodes.insert(0, (f"Best of the last test: {top}", top, None))
+            spec = choose_tree("Build tunnel", nodes, opened)
+            step = 3 if spec else -1
         elif step == 3 and spec.startswith("dns/"):
             say(f"\nTunnel: {spec} (gives a SOCKS5 proxy on this server)")
             listen = ask("Proxy address", "127.0.0.1:1080")
@@ -2197,13 +2516,13 @@ def menu():
                 config(found)
         choice = choose(f"Backpack-Railway | this server: {(load('iran.json') or {}).get('host') or last or 'detecting on first use'}", [
             (None, "Tunnels"), ("test", "Connection test"), ("build", "Build tunnel"), ("manage", "Manage"),
-            (None, "Setup"), ("panel", "Web panel"), ("cores", "Cores"), ("link", "Link for the foreign server"), ("results", "Last test results"),
+            (None, "Setup"), ("panel", "Web panel"), ("cores", "Cores"), ("link", "Link for the foreign server"), ("qr", "Links and QR codes"), ("results", "Last test results"),
             ("resolvers", "DNS resolvers"),
             ("install", "Install / update cores")])
         try:
             if choice is None:
                 return
-            if choice in ("test", "build", "link") and not ensure_host():
+            if choice in ("test", "build", "link", "qr") and not ensure_host():
                 continue
             if choice == "test":
                 test_menu()
@@ -2213,6 +2532,11 @@ def menu():
                 manage_menu()
             elif choice == "link":
                 cmd_link(argparse.Namespace(host=None, port=None, tunnel_port=None))
+            elif choice == "qr":
+                found = links()
+                which = choose("Links and QR codes", [(i, title) for i, title, _ in found])
+                if which:
+                    cmd_qr(argparse.Namespace(which=which))
             elif choice == "results":
                 table(load("results.json") or [])
             elif choice == "resolvers":
@@ -2238,6 +2562,7 @@ def menu():
 
 def main():
     p = argparse.ArgumentParser(prog="bprw", description="Backpack-Railway tunnels, driven from the Iran server")
+    p.add_argument("--version", action="version", version="bprw " + VERSION)
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("install")
     s.add_argument("--cores", help="what this server uses: backpack,eztunnel,ctunnel,dns")
@@ -2254,6 +2579,9 @@ def main():
     s = sub.add_parser("run")
     s.add_argument("name")
     s.set_defaults(run=cmd_run)
+    s = sub.add_parser("qr", help="links and their QR codes")
+    s.add_argument("which", nargs="?", help="bprw, proxy, slipnet or a name from the list")
+    s.set_defaults(run=cmd_qr)
     s = sub.add_parser("link")
     s.add_argument("--host"), s.add_argument("--port", type=int), s.add_argument("--tunnel-port", type=int)
     s.set_defaults(run=cmd_link)
