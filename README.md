@@ -18,7 +18,9 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 | **Blitz.cloud** | Not allowed by its terms | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (optional) | Fly.io only | [SlipGate](#slipgate) |
 
-> **Lean builds:** optional parts (EZTunnel, C-Tunnel, DNS clients, SlipGate, Goose, the Rebecca node) are built only when their variable is set. Railway sees variables while building. A plain `fly deploy` does not: add `[build.args]` to `fly.toml` (e.g. `WITH_REBECCA = "yes"`) or use `deploy/fly-deploy.sh`.
+> **Lean builds:** optional parts (EZTunnel, C-Tunnel, DNS clients, SlipGate, Goose) are built only when their variable is set. Railway sees variables while building. A plain `fly deploy` does not: add `[build.args]` to `fly.toml` (e.g. `WITH_GOOSE = "yes"`) or use `deploy/fly-deploy.sh`. Both panels (3x-ui and the Rebecca node) are always built; 3x-ui is the default.
+
+> **3x-ui panel on Fly:** `https://<app>.fly.dev:2053/`. The password is `XUI_PASSWORD`; without it, a panel still on `admin/admin` gets a random one, printed in the logs (`[3x-ui] new login`).
 
 ## Contents
 

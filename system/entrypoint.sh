@@ -12,10 +12,6 @@ case "$(printf '%s' "${XRAY_PANEL:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[
         exit 1 ;;
 esac
 export XRAY_PANEL
-if [ "$XRAY_PANEL" = rebecca ] && [ ! -x /opt/rebecca/node/rebecca-node ]; then
-    echo "ERROR: XRAY_PANEL=rebecca, but this image was built without the Rebecca node. Build again with WITH_REBECCA=yes (Fly.io: [build.args] in fly.toml, or deploy/fly-deploy.sh)."
-    exit 1
-fi
 echo "Panel: $XRAY_PANEL (variable XRAY_PANEL)"
 
 mkdir -p /etc/x-ui /etc/backpack /etc/supervisor/panel.d
@@ -39,6 +35,29 @@ else
     cd /app && ./x-ui setting -port 2053
 fi
 
+# The 3x-ui panel can be public (fly.toml publishes 2053), so it never stays on admin/admin:
+# XUI_PASSWORD (with XUI_USERNAME, default admin) is applied at every start; without it, a panel still
+# on admin/admin gets a random password, printed once here. A password changed in the panel stays.
+if [ "$XRAY_PANEL" = sanaei ]; then
+    xui_password=${XUI_PASSWORD:-}
+    if [ -n "$xui_password" ] && { [ "${#xui_password}" -lt 8 ] || [ "$xui_password" = admin ]; }; then
+        echo "WARNING: XUI_PASSWORD is shorter than 8 characters - it is ignored."
+        xui_password=
+    fi
+    if [ -n "$xui_password" ]; then
+        (cd /app && ./x-ui setting -username "${XUI_USERNAME:-admin}" -password "$xui_password") >/dev/null \
+            && echo "[3x-ui] login set from XUI_PASSWORD (user ${XUI_USERNAME:-admin})." \
+            || { echo "ERROR: the 3x-ui password could not be set."; exit 1; }
+    elif ! (cd /app && ./x-ui setting -show 2>/dev/null) | grep -q '^hasDefaultCredential: false'; then
+        xui_password=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(12))')
+        (cd /app && ./x-ui setting -username "${XUI_USERNAME:-admin}" -password "$xui_password") >/dev/null \
+            || { echo "ERROR: the 3x-ui password could not be set."; exit 1; }
+        echo "[3x-ui] new login - user: ${XUI_USERNAME:-admin}  password: $xui_password"
+        echo "[3x-ui] it is shown only now: change it in the panel, or set XUI_PASSWORD."
+    fi
+    unset xui_password XUI_PASSWORD
+fi
+
 # SlipGate: runs next to BackPack, on its own ports, when a domain is set for it (Fly.io only).
 if [ -n "${SLIPGATE_DOMAIN:-}" ] && [ ! -x /opt/slipgate/usr/local/bin/slipgate ]; then
     echo "WARNING: SLIPGATE_DOMAIN is set, but this image has no SlipGate (built without WITH_SLIPGATE=yes, or not amd64)."
@@ -50,10 +69,12 @@ fi
 # GooseRelayVPN: its own exit server on port 9443, next to BackPack, when GOOSE=yes.
 case "$(printf '%s' "${GOOSE:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in
     yes|true|1|on)
-        [ -x /usr/local/bin/goose-server ] || echo "WARNING: GOOSE is on, but this image was built without it (WITH_GOOSE=yes)."
-        [ ! -x /usr/local/bin/goose-server ] ||
-        cp /usr/local/share/backpack-railway/panel-goose.conf /etc/supervisor/panel.d/
-        echo "GOOSE is on - the GooseRelayVPN server runs on port 9443." ;;
+        if [ -x /usr/local/bin/goose-server ]; then
+            cp /usr/local/share/backpack-railway/panel-goose.conf /etc/supervisor/panel.d/
+            echo "GOOSE is on - the GooseRelayVPN server runs on port 9443."
+        else
+            echo "WARNING: GOOSE is on, but this image was built without it. Build again with WITH_GOOSE=yes."
+        fi ;;
     ''|no|false|0|off) ;;
     *)  echo "WARNING: GOOSE is '$GOOSE'. Use yes or no; GooseRelayVPN stays off." ;;
 esac

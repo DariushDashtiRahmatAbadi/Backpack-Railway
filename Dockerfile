@@ -1,5 +1,6 @@
 # Optional parts are built only when their variable is set, so the build is faster and the image smaller.
-#   WITH_EZTUNNEL, WITH_CTUNNEL, WITH_DNS, WITH_SLIPGATE, WITH_GOOSE, WITH_REBECCA = yes or no
+#   WITH_EZTUNNEL, WITH_CTUNNEL, WITH_DNS, WITH_SLIPGATE, WITH_GOOSE = yes or no
+# The two panels (3x-ui and the Rebecca node) are always built: XRAY_PANEL picks one at start.
 # Empty: decided from the variable the part belongs to, when the platform passes variables to the build
 # (Railway does; Fly.io does not: there use deploy/fly-deploy.sh, or [build.args] in fly.toml).
 # The values are only tested for being set, here; none of them is written into the image.
@@ -8,7 +9,6 @@ ARG WITH_CTUNNEL
 ARG WITH_DNS
 ARG WITH_SLIPGATE
 ARG WITH_GOOSE
-ARG WITH_REBECCA
 ARG BPRW_LINK
 ARG EZTUNNEL_CODE
 ARG CTUNNEL_LINK
@@ -291,20 +291,12 @@ RUN set -eux; \
 # (REBECCA_NODE_VERSION=v1.10.2, say, builds that one instead).
 # Xray: pinned, and rebecca.sha256 holds its checksums: to move to another version, change it here
 # and put the new checksums in that file.
-# Built only for XRAY_PANEL=rebecca (or WITH_REBECCA=yes).
-ARG WITH_REBECCA
-ARG XRAY_PANEL
 ARG REBECCA_NODE_VERSION=latest
 ARG REBECCA_XRAY_VERSION=v26.11.9
 COPY rebecca/rebecca.sha256 /tmp/rebecca/rebecca.sha256
 # The release feed changes when a new node is published, so a build cache never keeps an old one.
 ADD https://github.com/rebeccapanel/rebecca-node/releases.atom /tmp/rebecca/releases.atom
 RUN set -eux; \
-    want="${WITH_REBECCA:-}"; \
-    if [ -z "$want" ]; then \
-      case "$(printf '%s' "${XRAY_PANEL:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in rebecca*) want=yes ;; esac; \
-    fi; \
-    if [ "$want" != yes ]; then echo "rebecca-node is not built (XRAY_PANEL is not rebecca)"; rm -rf /tmp/rebecca; exit 0; fi; \
     case "$(uname -m)" in \
       x86_64|amd64)  ARCH=amd64; XRAY_ASSET=Xray-linux-64.zip ;; \
       aarch64|arm64) ARCH=arm64; XRAY_ASSET=Xray-linux-arm64-v8a.zip ;; \
