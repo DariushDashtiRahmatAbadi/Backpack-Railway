@@ -20,7 +20,9 @@
 | **Blitz.cloud** | طبق قوانینش مجاز نیست | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (اختیاری) | فقط Fly.io | [SlipGate](#slipgate) |
 
-> **بیلد سبک:** بخش‌های اختیاری (EZTunnel، C-Tunnel، کلاینت‌های DNS، SlipGate، Goose و نود ربکا) فقط وقتی ساخته می‌شوند که متغیرشان ست شده باشد. Railway متغیرها را موقع بیلد می‌بیند. Fly با `fly deploy` ساده نمی‌بیند: `[build.args]` را در `fly.toml` بگذارید (مثل `WITH_REBECCA = "yes"`) یا از `deploy/fly-deploy.sh` استفاده کنید.
+> **بیلد سبک:** بخش‌های اختیاری (EZTunnel، C-Tunnel، کلاینت‌های DNS، SlipGate و Goose) فقط وقتی ساخته می‌شوند که متغیرشان ست شده باشد. Railway متغیرها را موقع بیلد می‌بیند. Fly با `fly deploy` ساده نمی‌بیند: `[build.args]` را در `fly.toml` بگذارید (مثل `WITH_GOOSE = "yes"`) یا از `deploy/fly-deploy.sh` استفاده کنید. دو پنل (ثنایی و نود ربکا) همیشه ساخته می‌شوند؛ پیش‌فرض ثنایی است.
+
+> **پنل ثنایی روی Fly:** `https://<app>.fly.dev:2053/`. رمز از `XUI_PASSWORD` است؛ اگر ست نشده و پنل هنوز `admin/admin` باشد، رمز تصادفی در لاگ (`[3x-ui] new login`) چاپ می‌شود.
 
 ## فهرست
 
@@ -203,7 +205,7 @@ PANEL_PASSWORD=choose-a-strong-password
 حالا:
 
 - **پنل BackPack:** `https://<دامنه-railway>/<path>/` را باز کن و با `PANEL_PASSWORD` وارد شو. مسیر محرمانه (`<path>`) خودکار ساخته می‌شود: در لاگ خط `[panel] web panel on port ... under /<path>/` را ببین. (آدرس بدون مسیر عمداً `404` می‌دهد.)
-- **3x-ui:** Target Port دامنه را موقتاً `2053` کن و `https://<دامنه-railway>/` را باز کن. اول‌بار نام کاربری و رمز هر دو `admin` است؛ **همان لحظه عوضشان کن.** یک **inbound** بساز که **پورتش دقیقاً همان پورتی باشد که در Forwarded Ports ایران نوشتی** (در مثال `2002`). تونل ترافیک را به `127.0.0.1:2002` داخل کانتینر می‌رساند، و اگر آنجا چیزی گوش ندهد لاگ می‌نویسد `nothing is listening on 127.0.0.1:2002 on THIS server`.
+- **3x-ui:** Target Port دامنه را موقتاً `2053` کن و `https://<دامنه-railway>/` را باز کن. نام کاربری `admin` است و رمز همان `XUI_PASSWORD` یا خط `[3x-ui] new login` لاگ. یک **inbound** بساز که **پورتش دقیقاً همان پورتی باشد که در Forwarded Ports ایران نوشتی** (در مثال `2002`). تونل ترافیک را به `127.0.0.1:2002` داخل کانتینر می‌رساند، و اگر آنجا چیزی گوش ندهد لاگ می‌نویسد `nothing is listening on 127.0.0.1:2002 on THIS server`.
 - **کلاینت:** در کانفیگ کاربر **آی‌پی سرور ایران** و **پورت بیرونی** (مثلاً `443`) را بگذار، نه آدرس Railway.
 
 ---
@@ -220,7 +222,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 ## متغیرها
 
-در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER`، `GOOSE` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `deploy/fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
+در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XUI_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER`، `GOOSE` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `deploy/fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
 
 | متغیر | الزامی؟ | پیش‌فرض | توضیح |
 |---|---|---|---|
@@ -238,6 +240,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 | `REBECCA_CONTROL_BOOTSTRAP` | نه | خالی | فقط حالت نود. کل فایل bootstrap که از پنل دانلود می‌کنی: راه رسیدن نود به پنل. ممکن است رمز پروکسی داخلش باشد؛ محرمانه نگهش دار |
 | `PANEL_PASSWORD` | توصیه می‌شود | تصادفی | رمز پنل BackPack، ۸ تا ۱۲۸ کاراکتر |
 | `PANEL_PORT` | نه | `7777` | پورت پنل BackPack. Target Port دامنهٔ Railway (یا پورت پنل در `fly.toml`) باید همین باشد |
+| `XUI_PASSWORD` | نه | تصادفی | رمز پنل 3x-ui (حداقل ۸ کاراکتر؛ کاربر `XUI_USERNAME`، پیش‌فرض `admin`) |
 | `BACKPACK_WEBUI` | نه | `true` | `false` یعنی پنل وب BackPack اجرا نشود (حدود ۲۵ مگابایت رم؛ روی `PANEL_PORT` چیزی گوش نمی‌دهد، پس دامنه را روی `2053` بگذار). [هزینه‌ها](#هزینهها) |
 | `BACKPACK_MONITOR` | نه | `true` | `false` یعنی watchdog، هشدارها و بات تلگرام BackPack اجرا نشود (حدود ۲۵ مگابایت رم). تونلی که پروسه‌اش بمیرد را supervisord همچنان دوباره بالا می‌آورد. [هزینه‌ها](#هزینهها) |
 
@@ -273,7 +276,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 | `XRAY_PANEL` | چه اجرا می‌شود | از کجا مدیریت می‌کنی |
 |---|---|---|
-| خالی، یا `sanaei` | پنل [3x-ui](https://github.com/MHSanaei/3x-ui) (ثنایی) | همین کانتینر، پورت `2053`. ورود اول `admin` / `admin` است؛ همان لحظه عوضش کن |
+| خالی، یا `sanaei` | پنل [3x-ui](https://github.com/MHSanaei/3x-ui) (ثنایی) | همین کانتینر، پورت `2053`. رمز: `XUI_PASSWORD`، وگرنه رمز تصادفی در لاگ |
 | `rebecca` | فقط [rebecca-node](https://github.com/rebeccapanel/rebecca-node) (نود ربکا). **هیچ پنلی اینجا اجرا نمی‌شود** | از [پنل ربکای](https://github.com/rebeccapanel/Rebecca) خودت روی سرور دیگر (مثلاً ایران)، از داخل تونل |
 
 - **داده‌های هر دو حالت در همان یک Volume می‌ماند** (`/etc/x-ui`؛ نود پوشهٔ `rebecca-node` داخل آن را استفاده می‌کند). با رفت‌وبرگشت بین دو حالت چیزی پاک نمی‌شود، ولی inboundها و کاربرهای 3x-ui هم به پنل ربکا منتقل نمی‌شوند.
@@ -595,7 +598,7 @@ sudo bprw apply best --ports 443,8443=2053
 
 برای نگه داشتنشان: روی بوم پروژه در Railway راست‌کلیک کن ← **Volume** (یا `Ctrl+K` و جستجوی Volume)، آن را به سرویس وصل کن و **Mount Path** را `/etc/x-ui` بگذار. برای هر دو حالت همین مسیر است (نود ربکا فایل‌هایش را در `/etc/x-ui/rebecca-node` نگه می‌دارد). فقط همین مسیر پیشنهاد می‌شود؛ Volume روی `/etc/backpack` آزمایش نشده است.
 
-روی **Fly.io** هم همین‌طور است، و بدتر: فایل‌سیستم نه فقط با دیپلوی، بلکه با هر ری‌استارت یا توقف ماشین هم از نو ساخته می‌شود. `fly.toml` این مخزن یک Volume به نام `xui_data` را روی `/etc/x-ui` می‌گذارد و `deploy/fly-deploy.sh` آن را (در region همان ماشین) برایت می‌سازد. بدون این Volume این داده‌ها با هر ری‌استارت پاک می‌شوند (3x-ui به `admin` / `admin` برمی‌گردد). کانتینر نبودن Volume را در لاگ هشدار می‌دهد.
+روی **Fly.io** هم همین‌طور است، و بدتر: فایل‌سیستم نه فقط با دیپلوی، بلکه با هر ری‌استارت یا توقف ماشین هم از نو ساخته می‌شود. `fly.toml` این مخزن یک Volume به نام `xui_data` را روی `/etc/x-ui` می‌گذارد و `deploy/fly-deploy.sh` آن را (در region همان ماشین) برایت می‌سازد. بدون این Volume این داده‌ها با هر ری‌استارت پاک می‌شوند (3x-ui با دیتابیس و رمز تازه بالا می‌آید). کانتینر نبودن Volume را در لاگ هشدار می‌دهد.
 
 روی هر پلتفرم، `system/entrypoint.sh` با هر بار شروع پورت پنل 3x-ui را به `2053` برمی‌گرداند؛ بقیهٔ چیزهای داخل Volume (کاربران، inboundها، رمز ادمین) می‌مانند.
 
@@ -709,7 +712,8 @@ fly tokens create org -o personal -x 8760h
 | بدون TLS | `80` `8080` `8880` `2052` `2082` `2086` `2095` |
 | با TLS | `443` `2053` `2083` `2087` `2096` `8443` |
 
-- `2053` در حالت 3x-ui باز نیست، چون خود پنل روی آن است. در حالت ربکا `deploy/fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
+- `2053` در حالت 3x-ui خود پنل است (با HTTPS خود Fly). در حالت ربکا `deploy/fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
+- هر پورت فقط وقتی جواب می‌دهد که چیزی روی آن گوش کند: اول در پنل inbound بساز.
 - در 3x-ui سرویس subscription به‌طور پیش‌فرض روی `2096` است؛ برای inbound روی `2096` اول پورتش را عوض کن.
 - با SlipGate، `80` و `443` مال SlipGate است و `8443` مال پنل BackPack.
 - **کلادفلر:** یک رکورد `AAAA` با IPv6 برنامه (`fly ips list -a <app>`) بساز و Proxy را روشن کن. برای پورت‌های TLS حالت SSL/TLS را `Full` بگذار و روی inbound گواهی TLS بده.
@@ -735,7 +739,7 @@ bash deploy/fly-deploy.sh
 #### بعد از دیپلوی
 
 - آدرس عمومی `https://<app>.fly.dev:7777/<path>/` پنل BackPack را نشان می‌دهد.
-- پنل 3x-ui عمومی نیست. `fly proxy 2053:2053 -a <app>` را بزن و `http://localhost:2053/` را باز کن؛ رمز اول‌بارِ `admin` / `admin` را همان لحظه عوض کن.
+- پنل 3x-ui: `https://<app>.fly.dev:2053/`. رمز `XUI_PASSWORD` است، وگرنه خط `[3x-ui] new login` در `fly logs`.
 - صفحهٔ **Launch from GitHub** خود Fly یک `fly.toml` جداگانه را در شاخهٔ تازه (`flyio-new-files`) می‌نویسد که ممکن است region و پورت‌ها را عوض کند. آن شاخه را مرج نکن؛ از workflow یا `deploy/fly-deploy.sh` استفاده کن.
 - اسکریپت تعداد ماشین‌ها را خودش چک می‌کند. اگر در `fly machine list` دو ماشین دیدی، `fly scale count 1` را اجرا کن.
 - اگر قبلاً appی با دو ماشین و بدون Volume داری، تمیزترین راه `fly apps destroy <app>` و اجرای دوبارهٔ workflow است. چیزی از دست نمی‌رود که دیپلوی بعدی هم پاکش نکند.
@@ -880,7 +884,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 
 ## امنیت
 
-- **3x-ui: رمز را همان اول عوض کن** (اولین بار `admin` / `admin`). دامنهٔ Railway عمومی است و اسکن می‌شود (روی Fly.io فقط اگر پنل را عمومی کرده باشی). Web Base Path پنل را هم از تنظیمات 3x-ui می‌توانی عوض کنی.
+- **3x-ui: `XUI_PASSWORD` را بگذار** (وگرنه رمز تصادفی در لاگ چاپ می‌شود؛ آن را در پنل عوض کن). پنل عمومی است و اسکن می‌شود. Web Base Path پنل را هم از تنظیمات 3x-ui می‌توانی عوض کنی.
 - **`REBECCA_NODE_BUNDLE` را هم محرمانه نگه دار** (فقط در Variables یا secretها). کلید خصوصی نود داخل آن است. اگر لو رفت، در پنل برای نود گواهی تازه بساز.
 - **لینک‌های `slipnet://` رمز دارند** و در `fly logs` هم دیده می‌شوند؛ لاگ را عمومی نفرست. اگر لو رفت، `SLIPGATE_PASSWORD` تازه بگذار و دیپلوی کن.
 - **`TUNNEL_LINK` (و `TEST_LINK`) را جایی غیر از Railway Variables یا secretهای Fly / GitHub ننویس** (نه در Fork، نه در چت، Issue یا لاگ). هر کس آن را داشته باشد می‌تواند به‌جای تو به سرور ایران وصل شود. اگر لو رفت، روی سرور ایران توکن را عوض کن و لینک تازه بگیر.

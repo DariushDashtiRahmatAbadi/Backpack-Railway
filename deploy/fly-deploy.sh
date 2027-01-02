@@ -15,6 +15,8 @@
 #                     runs the test at start and prints the verdict in the logs (fly logs).
 #                     Remove it afterwards:  fly secrets unset TEST_LINK -a <app>
 #   PANEL_PASSWORD    password of the BackPack web panel             (recommended)
+#   XUI_PASSWORD      password of the 3x-ui panel (user XUI_USERNAME, default admin); without it a
+#                     random one is printed in the logs
 #   XRAY_PANEL        optional: sanaei (the default: the 3x-ui panel runs here) or rebecca (only
 #                     rebecca-node, managed by your Rebecca panel on another server). The app
 #                     keeps the value; to switch back, deploy with XRAY_PANEL=sanaei.
@@ -209,7 +211,7 @@ if [ -n "${REBECCA_CONTROL_BOOTSTRAP:-}" ]; then
 fi
 secrets=()
 set_names=()   # only these are printed: a value may hold a private key
-for name in BPRW_LINK TUNNEL_LINK TEST_LINK PANEL_PASSWORD CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE \
+for name in BPRW_LINK TUNNEL_LINK TEST_LINK PANEL_PASSWORD XUI_USERNAME XUI_PASSWORD CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE \
             XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR REBECCA_NODE_PORT \
             REBECCA_NODE_BUNDLE REBECCA_NODE_TO_MASTER REBECCA_CONTROL_BOOTSTRAP \
             SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN GOOSE \
@@ -286,7 +288,7 @@ if [ "$panel" = rebecca ] || { [ -z "$panel" ] && grep -qw XRAY_PANEL <<<"$app_s
 
 args=(deploy --config "$CFG" --app "$APP" --remote-only --ha=false
       --build-arg "WITH_EZTUNNEL=$with_ez" --build-arg "WITH_CTUNNEL=$with_ct" --build-arg "WITH_DNS=$with_dns"
-      --build-arg "WITH_SLIPGATE=$SG" --build-arg "WITH_GOOSE=$GR" --build-arg "WITH_REBECCA=$with_rb")
+      --build-arg "WITH_SLIPGATE=$SG" --build-arg "WITH_GOOSE=$GR")
 # --env and the edited config only last for one deploy, so both always match each other.
 if [ -n "${PANEL_PORT:-}" ]; then
     args+=(--env "PANEL_PORT=$PANEL_PORT")
@@ -317,8 +319,8 @@ CDN_OPEN=""
 for p in 80 8080 8880 2052 2082 2086 2095 443 2053 2083 2087 2096 8443; do
     [ "$p" != "$PANEL_PUBLIC" ] || continue
     if [ "$SG" = yes ] && { [ "$p" = 80 ] || [ "$p" = 443 ]; }; then continue; fi
-    # the 3x-ui panel listens on 2053, with admin/admin until you change it: never publish it
-    if [ "$p" = 2053 ] && [ "$panel" != rebecca ]; then continue; fi
+    # 2053 is the 3x-ui panel (Fly does its TLS); a Rebecca node gets it like the other ports
+    if [ "$p" = 2053 ] && [ "$with_rb" != yes ]; then service tcp 2053 2053 '["tls", "http"]' >>"$CFG"; continue; fi
     service tcp "$p" "$p" >>"$CFG"
     CDN_OPEN="$CDN_OPEN $p"
 done
@@ -381,8 +383,8 @@ if [ "$panel" = rebecca ]; then
         say "  NOTE: REBECCA_NODE_BUNDLE is not set on the app. Unless the volume already holds a bundle, the node does not start."
     fi
 else
-    say "  3x-ui panel    : not public. Run  fly proxy 2053:2053 -a $APP  and open http://localhost:2053/"
-    [ "$panel" != sanaei ] || say "                   (first login: admin / admin - change it at once)"
+    say "  3x-ui panel    : https://$APP.fly.dev:2053/"
+    say "                   login: XUI_PASSWORD, or the '[3x-ui] new login' line of fly logs -a $APP"
 fi
 if [ "$PUBLIC" = yes ]; then
     say "  Node port      : public, $NODE_PORT on the app's dedicated IPv4 (fly ips list -a $APP)"

@@ -1955,10 +1955,10 @@ async function showLinks(){
 const YN=["yes","no"], TF=["true","false"], VARS=[
  ["تونل‌ها",[["BPRW_LINK","لینک bprw (خالی = لینک همین سرور)","pw"],["TUNNEL_LINK","لینک Setup بک‌پک","pw"],["TEST_LINK","لینک تست اتصال بک‌پک","pw"],["EZTUNNEL_CODE","کد ezt1- ؛ off خاموش می‌کند","pw"],["CTUNNEL_LINK","لینک ctunnel:// ؛ off خاموش می‌کند","pw"],["CTUNNEL_TEST_LINK","لینک ctunnel-test://","pw"]]],
  ["پنل بک‌پک",[["PANEL_PASSWORD","۸ تا ۱۲۸ کاراکتر","pw"],["PANEL_PORT","پیش‌فرض 7777",""],["BACKPACK_WEBUI","پنل وب بک‌پک",TF],["BACKPACK_MONITOR","نگهبان و ربات تلگرام",TF]]],
- ["Xray و Rebecca",[["XRAY_PANEL","پیش‌فرض sanaei",["sanaei","rebecca"]],["REBECCA_NODE_BUNDLE","کل Node install bundle","area"],["REBECCA_NODE_PORT","پیش‌فرض 62050",""],["REBECCA_NODE_PUBLIC","اتصال مستقیم بدون تونل",TF],["REBECCA_NODE_TO_MASTER","چاپ گواهی نود در لاگ",TF],["REBECCA_CONTROL_BOOTSTRAP","کل فایل bootstrap","area"]]],
+ ["Xray و Rebecca",[["XRAY_PANEL","پیش‌فرض sanaei",["sanaei","rebecca"]],["XUI_USERNAME","کاربر پنل ثنایی، پیش‌فرض admin",""],["XUI_PASSWORD","رمز پنل ثنایی، حداقل ۸","pw"],["REBECCA_NODE_BUNDLE","کل Node install bundle","area"],["REBECCA_NODE_PORT","پیش‌فرض 62050",""],["REBECCA_NODE_PUBLIC","اتصال مستقیم بدون تونل",TF],["REBECCA_NODE_TO_MASTER","چاپ گواهی نود در لاگ",TF],["REBECCA_CONTROL_BOOTSTRAP","کل فایل bootstrap","area"]]],
  ["SlipGate و MasterDNS (فقط Fly)",[["SLIPGATE","روشن یا خاموش",YN],["SLIPGATE_DOMAIN","دامنه",""],["SLIPGATE_USER","پیش‌فرض user1",""],["SLIPGATE_PASSWORD","۸ تا ۶۴ کاراکتر","pw"],["SLIPGATE_DISABLE","مثلا soar-direct,naive",""],["SLIPGATE_NAIVE_DOMAIN","دامنهٔ NaiveProxy",""],["MASTERDNS","پیش‌فرض yes",YN],["MASTERDNS_DOMAIN","پیش‌فرض m.دامنه",""],["MASTERDNS_ENCRYPTION","۲ = ChaCha20",["2","3","4","5"]],["MASTERDNS_CONFIG","خط‌های KEY = value","area"]]],
  ["GooseRelayVPN",[["GOOSE","سرور روی پورت 9443",YN]]],
- ["بیلد: هسته‌ها",[["WITH_EZTUNNEL","خالی = طبق هسته‌های همین پنل",YN],["WITH_CTUNNEL","خالی = طبق هسته‌های همین پنل",YN],["WITH_DNS","خالی = طبق هسته‌های همین پنل",YN],["WITH_SLIPGATE","خالی = طبق SLIPGATE",YN],["WITH_GOOSE","خالی = طبق GOOSE",YN],["WITH_REBECCA","خالی = طبق XRAY_PANEL",YN]]],
+ ["بیلد: هسته‌ها",[["WITH_EZTUNNEL","خالی = طبق هسته‌های همین پنل",YN],["WITH_CTUNNEL","خالی = طبق هسته‌های همین پنل",YN],["WITH_DNS","خالی = طبق هسته‌های همین پنل",YN],["WITH_SLIPGATE","خالی = طبق SLIPGATE",YN],["WITH_GOOSE","خالی = طبق GOOSE",YN]]],
  ["بیلد: نسخه‌ها (پیشرفته؛ VERSION و COMMIT را با هم عوض کنید)",[["REBECCA_NODE_VERSION","پیش‌فرض latest",""],...["MASTERDNS","SOAR","GOOSE","CTUNNEL","EZTUNNEL"].flatMap(n=>[[n+"_VERSION","",""],[n+"_COMMIT","",""]]),["SLIPSTREAM_COMMIT","",""],["NOIZDNS_COMMIT","",""],["DNSTT_COMMIT","",""]]],
  ["Fly: فقط برای اسکریپت دیپلوی",[["FLY_APP_NAME","نام اپ",""],["FLY_REGION","پیش‌فرض fra",""],["FLY_ORG","پیش‌فرض personal",""],["FLY_VM_MEMORY","مگابایت",["256","512","1024","2048"]]]]];
 const BUILD=/^(WITH_|REBECCA_NODE_VERSION$)|_(VERSION|COMMIT)$/, fields={};
@@ -1987,7 +1987,6 @@ function varValues(){
   if(out.CTUNNEL_LINK&&out.CTUNNEL_LINK!=="off"||out.CTUNNEL_TEST_LINK)out.WITH_CTUNNEL="yes";
   if(out.SLIPGATE==="yes"||out.SLIPGATE_DOMAIN&&out.SLIPGATE!=="no")out.WITH_SLIPGATE="yes";
   if(out.GOOSE==="yes")out.WITH_GOOSE="yes";
-  if(out.XRAY_PANEL==="rebecca")out.WITH_REBECCA="yes";
   return out;
 }
 function makeVars(){

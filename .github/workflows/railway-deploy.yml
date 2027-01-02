@@ -147,6 +147,8 @@ jobs:
           TUNNEL_LINK: ${{ inputs.tunnel_link || secrets.TUNNEL_LINK }}
           TEST_LINK: ${{ inputs.test_link || secrets.TEST_LINK }}
           PANEL_PASSWORD: ${{ inputs.panel_password || secrets.PANEL_PASSWORD }}
+          XUI_USERNAME: ${{ vars.XUI_USERNAME }}
+          XUI_PASSWORD: ${{ secrets.XUI_PASSWORD }}
           PANEL_PORT: ${{ inputs.panel_port || vars.PANEL_PORT }}
           REBECCA_NODE_PORT: ${{ inputs.rebecca_node_port || vars.REBECCA_NODE_PORT }}
           REBECCA_NODE_PUBLIC: ${{ inputs.rebecca_node_public != 'default' && inputs.rebecca_node_public || vars.REBECCA_NODE_PUBLIC }}

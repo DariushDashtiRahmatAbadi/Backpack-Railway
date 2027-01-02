@@ -18,7 +18,9 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 | **Blitz.cloud** | Not allowed by its terms | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (optional) | Fly.io only | [SlipGate](#slipgate) |
 
-> **Lean builds:** optional parts (EZTunnel, C-Tunnel, DNS clients, SlipGate, Goose, the Rebecca node) are built only when their variable is set. Railway sees variables while building. A plain `fly deploy` does not: add `[build.args]` to `fly.toml` (e.g. `WITH_REBECCA = "yes"`) or use `deploy/fly-deploy.sh`.
+> **Lean builds:** optional parts (EZTunnel, C-Tunnel, DNS clients, SlipGate, Goose) are built only when their variable is set. Railway sees variables while building. A plain `fly deploy` does not: add `[build.args]` to `fly.toml` (e.g. `WITH_GOOSE = "yes"`) or use `deploy/fly-deploy.sh`. Both panels (3x-ui and the Rebecca node) are always built; 3x-ui is the default.
+
+> **3x-ui panel on Fly:** `https://<app>.fly.dev:2053/`. The password is `XUI_PASSWORD`; without it, a panel still on `admin/admin` gets a random one, printed in the logs (`[3x-ui] new login`).
 
 ## Contents
 
@@ -168,7 +170,7 @@ If the last line is this instead, it is not an error: the tunnel was built and k
 Now:
 
 - **BackPack panel:** open `https://<your-railway-domain>/<path>/` and sign in with `PANEL_PASSWORD`. The secret `<path>` is generated for you: look in the log for `[panel] web panel on port ... under /<path>/`. (The address without the path deliberately returns `404`.)
-- **3x-ui:** temporarily set the domain's Target Port to `2053` and open `https://<your-railway-domain>/`. The first time, both username and password are `admin`; **change them immediately.** Create an **inbound whose port is exactly the one you put in the Iran server's Forwarded Ports** (`2002` in the example). The tunnel delivers traffic to `127.0.0.1:2002` inside the container, and if nothing listens there the log says `nothing is listening on 127.0.0.1:2002 on THIS server`.
+- **3x-ui:** temporarily set the domain's Target Port to `2053` and open `https://<your-railway-domain>/`. The username is `admin`; the password is `XUI_PASSWORD`, or the one in the `[3x-ui] new login` log line. Create an **inbound whose port is exactly the one you put in the Iran server's Forwarded Ports** (`2002` in the example). The tunnel delivers traffic to `127.0.0.1:2002` inside the container, and if nothing listens there the log says `nothing is listening on 127.0.0.1:2002 on THIS server`.
 - **Clients:** in the user's client config, use the **Iran server's IP** and the **public port** (e.g. `443`), not the Railway address.
 
 ---
@@ -181,7 +183,7 @@ The **Deploy to Railway** workflow does steps 3–5 for you: it finds or creates
 2. In your fork, add the secrets `RAILWAY_API_TOKEN`, `TUNNEL_LINK`, `PANEL_PASSWORD` (and, if you use them, `TEST_LINK`, `REBECCA_NODE_BUNDLE`, `REBECCA_CONTROL_BOOTSTRAP`) under **Settings → Secrets and variables → Actions**.
 3. Run **Actions → Deploy to Railway → Run workflow**. Leave the boxes empty the first time. The end of the log shows the address; the panel path is in the Railway deploy logs.
 
-- Defaults: project `backpack-<your GitHub name>`, service `backpack`, domain port `7777`. `domain_port` = `2053` shows 3x-ui instead (change `admin` / `admin` at once).
+- Defaults: project `backpack-<your GitHub name>`, service `backpack`, domain port `7777`. `domain_port` = `2053` shows 3x-ui instead (login: `XUI_PASSWORD`, or the `[3x-ui] new login` log line).
 - An empty box keeps what the service already has. To remove a variable, delete it in Railway and delete the GitHub secret of the same name.
 - Already deployed by hand? Give the exact `project_name` and `service_name`, and disconnect the service's GitHub source, or every commit deploys twice.
 - `RAILWAY_AUTODEPLOY` = `true` (a repository variable) deploys on every push.
@@ -203,7 +205,7 @@ On Fly.io, after **Sync fork** run the *Deploy to Fly.io* workflow again (or set
 
 ## Variables
 
-Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `EZTUNNEL_CODE`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER`, `GOOSE` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `deploy/fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
+Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `EZTUNNEL_CODE`, `TEST_LINK`, `PANEL_PASSWORD`, `XUI_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER`, `GOOSE` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `deploy/fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
 
 | Variable | Required? | Default | Description |
 |---|---|---|---|
@@ -215,6 +217,7 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `EZTUNNEL_CODE`
 | `GOOSE` | No | off | `yes` runs the [GooseRelayVPN](#goose) server on port `9443`; `no` removes it. On Fly.io, empty keeps what the app has |
 | `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
 | `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or the panel's port in `fly.toml`) must match |
+| `XUI_PASSWORD` | No | random | 3x-ui panel password (at least 8 characters; user `XUI_USERNAME`, default `admin`) |
 | `BACKPACK_WEBUI` | No | `true` | `false` does not start the BackPack web panel (about 25 MB of RAM; nothing listens on `PANEL_PORT`, so point the domain at `2053`). See [Costs](#costs) |
 | `BACKPACK_MONITOR` | No | `true` | `false` does not start BackPack's watchdog, alerts and Telegram bot (about 25 MB of RAM). supervisord still restarts a tunnel whose process exits. See [Costs](#costs) |
 | `XRAY_PANEL` | No | `sanaei` | What runs next to the tunnel: `sanaei` (the 3x-ui panel; `3x-ui` works too) or `rebecca` (only the Rebecca node; `rebecca-node` works too). Any other value stops the container with an error in the log |
@@ -255,7 +258,7 @@ One variable picks what the container runs next to the tunnel. Change it and dep
 
 | `XRAY_PANEL` | What runs | Where you manage it |
 |---|---|---|
-| not set, or `sanaei` | The [3x-ui](https://github.com/MHSanaei/3x-ui) panel | This container, port `2053`. First sign-in is `admin` / `admin`; change it at once |
+| not set, or `sanaei` | The [3x-ui](https://github.com/MHSanaei/3x-ui) panel | This container, port `2053`. Password: `XUI_PASSWORD`, otherwise a random one in the log |
 | `rebecca` | Only [rebecca-node](https://github.com/rebeccapanel/rebecca-node). **No panel runs here** | Your own [Rebecca panel](https://github.com/rebeccapanel/Rebecca) on another server (for example in Iran), through the tunnel |
 
 - **Both keep their data in the same volume** (`/etc/x-ui`; the node uses the folder `rebecca-node` inside it). Switching back and forth deletes nothing, but 3x-ui's inbounds and users are not moved to your Rebecca panel.
@@ -508,7 +511,7 @@ The Railway container's filesystem is rebuilt on every deploy:
 
 To keep them: right-click the project canvas in Railway → **Volume** (or press `Ctrl+K` and search for Volume), attach it to the service, and set the **Mount Path** to `/etc/x-ui`. Use this path in both modes (the Rebecca node keeps its files in `/etc/x-ui/rebecca-node`). Only that path is recommended; a Volume on `/etc/backpack` has not been tested.
 
-On **Fly.io** it is the same, and worse: the filesystem is also reset every time the machine restarts or is stopped, not only on deploys. The `fly.toml` in this repository mounts a Fly volume named `xui_data` on `/etc/x-ui`, and `deploy/fly-deploy.sh` creates it for you (in the region of the machine). Without that volume this data is lost at every restart (3x-ui goes back to `admin` / `admin`). The container warns about a missing volume in its log.
+On **Fly.io** it is the same, and worse: the filesystem is also reset every time the machine restarts or is stopped, not only on deploys. The `fly.toml` in this repository mounts a Fly volume named `xui_data` on `/etc/x-ui`, and `deploy/fly-deploy.sh` creates it for you (in the region of the machine). Without that volume this data is lost at every restart (3x-ui starts as a new database, with a new password). The container warns about a missing volume in its log.
 
 On every platform, `system/entrypoint.sh` sets the 3x-ui panel port back to `2053` at each start; the rest of what is in the volume (users, inbounds, admin password) is kept.
 
@@ -611,7 +614,8 @@ Optional **variables** (the *Variables* tab of the same page): `FLY_APP_NAME` (t
 
 On Fly.io the ports Cloudflare proxies are **always open** (there is no variable), each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
 
-- `2053` is not open in 3x-ui mode (the panel itself is there). In Rebecca mode `deploy/fly-deploy.sh` and the workflow open it when `XRAY_PANEL=rebecca` is given.
+- In 3x-ui mode `2053` is the panel itself (Fly does its HTTPS). In Rebecca mode `deploy/fly-deploy.sh` and the workflow pass it through when `XRAY_PANEL=rebecca` is given.
+- A port answers only once something listens on it: create the inbound in the panel first.
 - 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
 - With SlipGate on, `80` and `443` belong to SlipGate and `8443` to the BackPack panel.
 - In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
@@ -633,7 +637,7 @@ Running it again just redeploys.
 #### Afterwards
 
 - The public address `https://<app>.fly.dev:7777/<path>/` shows the BackPack panel.
-- The 3x-ui panel is not public. Run `fly proxy 2053:2053 -a <app>`, open `http://localhost:2053/` and change the first-login `admin` / `admin` at once.
+- The 3x-ui panel is at `https://<app>.fly.dev:2053/`. The password is `XUI_PASSWORD`, otherwise the `[3x-ui] new login` line of `fly logs`.
 - Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the ports. Do not merge that branch; use the workflow or `deploy/fly-deploy.sh`.
 - The script checks the machine count for you. If you ever see two machines in `fly machine list`, run `fly scale count 1`.
 - If you already have an app with two machines and no volume, the cleanest fix is `fly apps destroy <app>` and then running the workflow again. Nothing is lost that a redeploy would not have wiped anyway.
@@ -786,7 +790,7 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 
 ## Security
 
-- **3x-ui: change the password right away** (first boot is `admin` / `admin`). The Railway domain is public and gets scanned (on Fly.io only if you published the panel). You can also change the panel's Web Base Path in 3x-ui's settings.
+- **3x-ui: set `XUI_PASSWORD`** (without it a random password is printed in the logs, so change it in the panel). The panel is public and gets scanned. You can also change the panel's Web Base Path in 3x-ui's settings.
 - **Keep `REBECCA_NODE_BUNDLE` secret too** (only in Variables or secrets). It holds the node's private key. If it leaks, generate a new certificate for the node in the panel.
 - **`slipnet://` links contain the password** and appear in `fly logs`; do not post the log publicly. If one leaks, set a new `SLIPGATE_PASSWORD` and deploy.
 - **Keep `TUNNEL_LINK` (and `TEST_LINK`) only in Railway Variables or in Fly / GitHub secrets** — not in your fork, a chat, an issue or a log. Anyone who has it can connect to your Iran server in your place. If it leaks, change the token on the Iran server and get a new link.
