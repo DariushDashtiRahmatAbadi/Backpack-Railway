@@ -738,6 +738,7 @@ bash deploy/fly-deploy.sh
 
 #### بعد از دیپلوی
 
+- **IP عمومی:** دیپلوی ساده (`fly deploy` یا دیپلوی از GitHub در داشبورد Fly) برای این پروژه IP نمی‌گیرد، چون پورت‌هایی غیر از 80 و 443 دارد. در داشبورد ← اپ ← Overview، **Shared IPv4** و **Dedicated IPv6** را بگیر (هر دو رایگان). workflow و `deploy/fly-deploy.sh` خودشان می‌گیرند. اگر IP نباشد، لاگ خط `[fly] WARNING` دارد.
 - آدرس عمومی `https://<app>.fly.dev:7777/<path>/` پنل BackPack را نشان می‌دهد.
 - پنل 3x-ui: `https://<app>.fly.dev:2053/`. رمز `XUI_PASSWORD` است، وگرنه خط `[3x-ui] new login` در `fly logs`.
 - صفحهٔ **Launch from GitHub** خود Fly یک `fly.toml` جداگانه را در شاخهٔ تازه (`flyio-new-files`) می‌نویسد که ممکن است region و پورت‌ها را عوض کند. آن شاخه را مرج نکن؛ از workflow یا `deploy/fly-deploy.sh` استفاده کن.

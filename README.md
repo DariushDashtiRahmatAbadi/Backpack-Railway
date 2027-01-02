@@ -637,6 +637,7 @@ Running it again just redeploys.
 #### Afterwards
 
 - The public address `https://<app>.fly.dev:7777/<path>/` shows the BackPack panel.
+- **Public IP:** a plain deploy (`fly deploy`, or deploying from GitHub in the Fly dashboard) gets no IP for this project, because it has ports besides 80 and 443. In the dashboard → app → Overview assign **Shared IPv4** and **Dedicated IPv6** (both free). The workflow and `deploy/fly-deploy.sh` do it themselves. Without an IP the log shows a `[fly] WARNING` line.
 - The 3x-ui panel is at `https://<app>.fly.dev:2053/`. The password is `XUI_PASSWORD`, otherwise the `[3x-ui] new login` line of `fly logs`.
 - Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the ports. Do not merge that branch; use the workflow or `deploy/fly-deploy.sh`.
 - The script checks the machine count for you. If you ever see two machines in `fly machine list`, run `fly scale count 1`.
