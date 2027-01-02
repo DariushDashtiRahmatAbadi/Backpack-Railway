@@ -222,7 +222,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 ## متغیرها
 
-در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER`، `GOOSE` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `deploy/fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
+در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XUI_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER`، `GOOSE` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `deploy/fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
 
 | متغیر | الزامی؟ | پیش‌فرض | توضیح |
 |---|---|---|---|
@@ -598,7 +598,7 @@ sudo bprw apply best --ports 443,8443=2053
 
 برای نگه داشتنشان: روی بوم پروژه در Railway راست‌کلیک کن ← **Volume** (یا `Ctrl+K` و جستجوی Volume)، آن را به سرویس وصل کن و **Mount Path** را `/etc/x-ui` بگذار. برای هر دو حالت همین مسیر است (نود ربکا فایل‌هایش را در `/etc/x-ui/rebecca-node` نگه می‌دارد). فقط همین مسیر پیشنهاد می‌شود؛ Volume روی `/etc/backpack` آزمایش نشده است.
 
-روی **Fly.io** هم همین‌طور است، و بدتر: فایل‌سیستم نه فقط با دیپلوی، بلکه با هر ری‌استارت یا توقف ماشین هم از نو ساخته می‌شود. `fly.toml` این مخزن یک Volume به نام `xui_data` را روی `/etc/x-ui` می‌گذارد و `deploy/fly-deploy.sh` آن را (در region همان ماشین) برایت می‌سازد. بدون این Volume این داده‌ها با هر ری‌استارت پاک می‌شوند (3x-ui به `admin` / `admin` برمی‌گردد). کانتینر نبودن Volume را در لاگ هشدار می‌دهد.
+روی **Fly.io** هم همین‌طور است، و بدتر: فایل‌سیستم نه فقط با دیپلوی، بلکه با هر ری‌استارت یا توقف ماشین هم از نو ساخته می‌شود. `fly.toml` این مخزن یک Volume به نام `xui_data` را روی `/etc/x-ui` می‌گذارد و `deploy/fly-deploy.sh` آن را (در region همان ماشین) برایت می‌سازد. بدون این Volume این داده‌ها با هر ری‌استارت پاک می‌شوند (3x-ui با دیتابیس و رمز تازه بالا می‌آید). کانتینر نبودن Volume را در لاگ هشدار می‌دهد.
 
 روی هر پلتفرم، `system/entrypoint.sh` با هر بار شروع پورت پنل 3x-ui را به `2053` برمی‌گرداند؛ بقیهٔ چیزهای داخل Volume (کاربران، inboundها، رمز ادمین) می‌مانند.
 
@@ -713,6 +713,7 @@ fly tokens create org -o personal -x 8760h
 | با TLS | `443` `2053` `2083` `2087` `2096` `8443` |
 
 - `2053` در حالت 3x-ui خود پنل است (با HTTPS خود Fly). در حالت ربکا `deploy/fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
+- هر پورت فقط وقتی جواب می‌دهد که چیزی روی آن گوش کند: اول در پنل inbound بساز.
 - در 3x-ui سرویس subscription به‌طور پیش‌فرض روی `2096` است؛ برای inbound روی `2096` اول پورتش را عوض کن.
 - با SlipGate، `80` و `443` مال SlipGate است و `8443` مال پنل BackPack.
 - **کلادفلر:** یک رکورد `AAAA` با IPv6 برنامه (`fly ips list -a <app>`) بساز و Proxy را روشن کن. برای پورت‌های TLS حالت SSL/TLS را `Full` بگذار و روی inbound گواهی TLS بده.
@@ -883,7 +884,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 
 ## امنیت
 
-- **3x-ui: رمز را همان اول عوض کن** (اولین بار `admin` / `admin`). دامنهٔ Railway عمومی است و اسکن می‌شود (روی Fly.io فقط اگر پنل را عمومی کرده باشی). Web Base Path پنل را هم از تنظیمات 3x-ui می‌توانی عوض کنی.
+- **3x-ui: `XUI_PASSWORD` را بگذار** (وگرنه رمز تصادفی در لاگ چاپ می‌شود؛ آن را در پنل عوض کن). پنل عمومی است و اسکن می‌شود. Web Base Path پنل را هم از تنظیمات 3x-ui می‌توانی عوض کنی.
 - **`REBECCA_NODE_BUNDLE` را هم محرمانه نگه دار** (فقط در Variables یا secretها). کلید خصوصی نود داخل آن است. اگر لو رفت، در پنل برای نود گواهی تازه بساز.
 - **لینک‌های `slipnet://` رمز دارند** و در `fly logs` هم دیده می‌شوند؛ لاگ را عمومی نفرست. اگر لو رفت، `SLIPGATE_PASSWORD` تازه بگذار و دیپلوی کن.
 - **`TUNNEL_LINK` (و `TEST_LINK`) را جایی غیر از Railway Variables یا secretهای Fly / GitHub ننویس** (نه در Fork، نه در چت، Issue یا لاگ). هر کس آن را داشته باشد می‌تواند به‌جای تو به سرور ایران وصل شود. اگر لو رفت، روی سرور ایران توکن را عوض کن و لینک تازه بگیر.
