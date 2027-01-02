@@ -4,7 +4,7 @@
 # Safe to run again: what exists is reused, and a variable you leave empty keeps its value.
 #
 # The GitHub Action in .github/workflows/railway-deploy.yml runs this script; you can also run it
-# yourself:  RAILWAY_API_TOKEN=... TUNNEL_LINK='backpack://...' bash deploy/railway-deploy.sh
+# yourself:  RAILWAY_API_TOKEN=... TUNNEL_LINK='backpack://...' bash railway-deploy.sh
 #
 # Needs the Railway CLI (npm i -g @railway/cli), python3, and RAILWAY_API_TOKEN: an ACCOUNT token
 # (railway.com -> Account Settings -> Tokens, "No workspace"). A project token is not enough.
@@ -13,7 +13,6 @@
 #   TUNNEL_LINK, TEST_LINK, PANEL_PASSWORD, PANEL_PORT, XRAY_PANEL, BACKPACK_WEBUI,
 #   BACKPACK_MONITOR, REBECCA_NODE_BUNDLE, REBECCA_NODE_PORT, REBECCA_NODE_PUBLIC,
 #   REBECCA_NODE_TO_MASTER, REBECCA_CONTROL_BOOTSTRAP   set on the service
-#   GOOSE               yes or no: the GooseRelayVPN server, reached through a TCP proxy on 9443
 #   RAILWAY_PROJECT     project name (default: backpack-<repository owner>)
 #   RAILWAY_SERVICE     service name (default: backpack)
 #   RAILWAY_WORKSPACE   workspace name or ID; needed only to CREATE a project when you have several
@@ -27,7 +26,7 @@ set -euo pipefail
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 
 RW=$(command -v railway || true)
 [ -n "$RW" ] || die "the Railway CLI is not installed: npm i -g @railway/cli"
@@ -44,12 +43,6 @@ case "$(lower "${XRAY_PANEL:-}")" in
     sanaei|3x-ui|3xui|x-ui|xui) XRAY_PANEL=sanaei ;;
     rebecca|rebecca-node) XRAY_PANEL=rebecca ;;
     *) die "XRAY_PANEL is '$XRAY_PANEL'. Use sanaei or rebecca." ;;
-esac
-case "$(lower "${GOOSE:-}")" in
-    '') GOOSE="" ;;
-    yes|true|1|on) GOOSE=yes ;;
-    no|false|0|off) GOOSE=no ;;
-    *) die "GOOSE is '$GOOSE'. Use yes or no." ;;
 esac
 for name in PANEL_PORT REBECCA_NODE_PORT DOMAIN_PORT; do
     [ -z "${!name:-}" ] || valid_port "${!name}" || die "$name must be a number from 1 to 65535."
@@ -106,7 +99,7 @@ present=$("$RW" variable list --service "$SERVICE_ID" --json | json 'print("\n".
 has() { grep -qx "$1" <<<"$present"; }
 
 if [ -z "${TUNNEL_LINK:-}${TEST_LINK:-}" ] && ! has TUNNEL_LINK && ! has TEST_LINK && [ "$PUBLIC" = no ]; then
-    say "NOTE: no TUNNEL_LINK: the service runs without a BackPack tunnel until you set one."
+    die "TUNNEL_LINK is empty. Put your BackPack Setup Link (backpack://...) in it (or a Connection Test link in TEST_LINK)."
 fi
 
 # --- 3. the volume that keeps the panel's data ---------------------------------------------------
@@ -129,36 +122,13 @@ set_var() {  # <name> <value>; the value goes through stdin, never the command l
         || die "Could not set $1."
 }
 set_names=()
-for name in BPRW_LINK CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE TUNNEL_LINK TEST_LINK PANEL_PASSWORD XUI_USERNAME XUI_PASSWORD PANEL_PORT XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR \
+for name in TUNNEL_LINK TEST_LINK PANEL_PASSWORD PANEL_PORT XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR \
             REBECCA_NODE_PORT REBECCA_NODE_BUNDLE REBECCA_NODE_PUBLIC REBECCA_NODE_TO_MASTER \
-            REBECCA_CONTROL_BOOTSTRAP GOOSE; do
+            REBECCA_CONTROL_BOOTSTRAP; do
     [ -n "${!name:-}" ] || continue
     set_var "$name" "${!name}"
     set_names+=("$name")
 done
-# The Iran-side CLI writes the cores it uses into its link; cores it does not use are not built.
-with_ez=yes with_ct=yes with_dns=yes
-cores=$(printf '%s' "${BPRW_LINK:-}" | python3 -I -c 'import base64, json, sys
-raw = "".join(sys.stdin.read().split()).strip(chr(34) + chr(39))
-if raw.startswith("bprw://"):
-    raw = raw[7:]
-    print(" ".join(json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))).get("c", [])))' 2>/dev/null || true)
-if [ -n "$cores" ]; then
-    case " $cores " in *" eztunnel "*) ;; *) with_ez=no ;; esac
-    case " $cores " in *" ctunnel "*) ;; *) with_ct=no ;; esac
-    case " $cores " in *" dns "*) ;; *) with_dns=no ;; esac
-fi
-# Railway passes service variables to the build. They change only with a new link or code.
-if [ -n "${EZTUNNEL_CODE:-}" ] || has EZTUNNEL_CODE; then with_ez=yes; fi
-if [ -n "${CTUNNEL_LINK:-}${CTUNNEL_TEST_LINK:-}" ] || has CTUNNEL_LINK || has CTUNNEL_TEST_LINK; then with_ct=yes; fi
-if [ -n "${BPRW_LINK:-}" ]; then
-    set_var WITH_EZTUNNEL "$with_ez"
-    set_var WITH_CTUNNEL "$with_ct"
-    set_var WITH_DNS "$with_dns"
-elif [ -n "${EZTUNNEL_CODE:-}${CTUNNEL_LINK:-}${CTUNNEL_TEST_LINK:-}" ]; then
-    [ -z "${EZTUNNEL_CODE:-}" ] || set_var WITH_EZTUNNEL yes
-    [ -z "${CTUNNEL_LINK:-}${CTUNNEL_TEST_LINK:-}" ] || set_var WITH_CTUNNEL yes
-fi
 # Time to save unread traffic figures when the old deployment is stopped.
 has RAILWAY_DEPLOYMENT_DRAINING_SECONDS || set_var RAILWAY_DEPLOYMENT_DRAINING_SECONDS 30
 say "Variables set: $(IFS=,; printf '%s' "${set_names[*]:-none (the earlier values are kept)}")"
@@ -190,19 +160,6 @@ if [ "$PUBLIC" = yes ]; then
         "$RW" tcp-proxy --service "$SERVICE_ID" create --port "$node_port" >/dev/null
     elif ! grep -qw "$node_port" <<<"$have"; then
         die "The service already has a TCP proxy for port $have. Delete it in Railway, or set REBECCA_NODE_PORT to it."
-    fi
-fi
-
-# A TCP proxy for GooseRelayVPN: Code.gs posts to it.
-if [ "$GOOSE" = yes ]; then
-    proxies=$("$RW" tcp-proxy --service "$SERVICE_ID" list --json)
-    have=$(json 'print(" ".join(str(p["applicationPort"]) for p in data.get("proxies", [])))' <<<"$proxies")
-    if [ -z "$have" ]; then
-        say "Creating a TCP proxy for GooseRelayVPN (port 9443) ..."
-        "$RW" tcp-proxy --service "$SERVICE_ID" create --port 9443 >/dev/null
-    elif ! grep -qw 9443 <<<"$have"; then
-        say "WARNING: the service already has a TCP proxy for port $have, so GooseRelayVPN has no public address."
-        say "         Add one for port 9443 in Railway -> Settings -> Networking, or delete the other one and run this again."
     fi
 fi
 

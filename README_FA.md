@@ -16,13 +16,9 @@
 | پلتفرم | وضعیت | از کجا شروع کنم |
 |---|---|---|
 | **Railway** | بدون تنظیم اضافه کار می‌کند | [نصب در ۵ قدم](#نصب-در-۵-قدم) |
-| **Fly.io** | با GitHub Action یا `deploy/fly-deploy.sh` همین مخزن کار می‌کند | [Fly.io](#flyio) |
+| **Fly.io** | با GitHub Action یا `fly-deploy.sh` همین مخزن کار می‌کند | [Fly.io](#flyio) |
 | **Blitz.cloud** | طبق قوانینش مجاز نیست | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (اختیاری) | فقط Fly.io | [SlipGate](#slipgate) |
-
-> **بیلد سبک:** بخش‌های اختیاری (EZTunnel، C-Tunnel، کلاینت‌های DNS، SlipGate و Goose) فقط وقتی ساخته می‌شوند که متغیرشان ست شده باشد. Railway متغیرها را موقع بیلد می‌بیند. Fly با `fly deploy` ساده نمی‌بیند: `[build.args]` را در `fly.toml` بگذارید (مثل `WITH_GOOSE = "yes"`) یا از `deploy/fly-deploy.sh` استفاده کنید. دو پنل (ثنایی و نود ربکا) همیشه ساخته می‌شوند؛ پیش‌فرض ثنایی است.
-
-> **پنل ثنایی روی Fly:** `https://<app>.fly.dev:2053/`. رمز از `XUI_PASSWORD` است؛ اگر ست نشده و پنل هنوز `admin/admin` باشد، رمز تصادفی در لاگ (`[3x-ui] new login`) چاپ می‌شود.
 
 ## فهرست
 
@@ -37,9 +33,6 @@
 - [هزینه‌ها](#هزینهها)
 - [Fly.io و Blitz.cloud](#flyio-و-blitzcloud)
 - [SlipGate](#slipgate)
-- [GooseRelayVPN](#goose)
-- [C-Tunnel](#ctunnel)
-- [EZTunnel](#eztunnel)
 - [امنیت](#امنیت)
 - [عیب‌یابی](#عیبیابی)
 - [جزئیات فنی](#جزئیات-فنی)
@@ -59,7 +52,6 @@ BackPack یک تونل بین **سرور ایران** و **سرور خارج** �
 | پنل Xray یا نود | **3x-ui** (پیش‌فرض؛ پنل ساخت inbound روی پورت `2053`) یا **نود ربکا** (بدون پنل)؛ با [`XRAY_PANEL`](#پنل-ثنایی-یا-نود-ربکا) انتخاب می‌شود |
 | پنل وب BackPack | وضعیت و لاگ تونل، پورت `7777`، فقط زیر یک مسیر محرمانه |
 | watchdog BackPack | تونلی که قطع شود را دوباره بالا می‌آورد |
-| سرور GooseRelayVPN | اختیاری و به‌طور پیش‌فرض خاموش: [`GOOSE=yes`](#goose)، پورت `9443` |
 
 با روشن کردن [SlipGate](#slipgate) (فقط Fly.io)، تونل‌های آن هم کنار این‌ها اجرا می‌شوند. آن‌ها از BackPack و سرور ایران رد نمی‌شوند:
 
@@ -82,7 +74,7 @@ BackPack یک تونل بین **سرور ایران** و **سرور خارج** �
 
 ## نصب در ۵ قدم
 
-> **راه خودکار:** ورک‌فلوی *Deploy to Railway* همهٔ قدم‌های ۳ تا ۵ را خودش انجام می‌دهد: [docs/RAILWAY_FA.md](docs/RAILWAY_FA.md). قدم‌های زیر راه دستی است.
+> **راه خودکار:** ورک‌فلوی *Deploy to Railway* همهٔ قدم‌های ۳ تا ۵ را خودش انجام می‌دهد: [RAILWAY_FA.md](RAILWAY_FA.md). قدم‌های زیر راه دستی است.
 
 > این مسیر Railway است. برای Fly.io به‌جای آن [Fly.io](#flyio) را دنبال کن.
 
@@ -205,7 +197,7 @@ PANEL_PASSWORD=choose-a-strong-password
 حالا:
 
 - **پنل BackPack:** `https://<دامنه-railway>/<path>/` را باز کن و با `PANEL_PASSWORD` وارد شو. مسیر محرمانه (`<path>`) خودکار ساخته می‌شود: در لاگ خط `[panel] web panel on port ... under /<path>/` را ببین. (آدرس بدون مسیر عمداً `404` می‌دهد.)
-- **3x-ui:** Target Port دامنه را موقتاً `2053` کن و `https://<دامنه-railway>/` را باز کن. نام کاربری `admin` است و رمز همان `XUI_PASSWORD` یا خط `[3x-ui] new login` لاگ. یک **inbound** بساز که **پورتش دقیقاً همان پورتی باشد که در Forwarded Ports ایران نوشتی** (در مثال `2002`). تونل ترافیک را به `127.0.0.1:2002` داخل کانتینر می‌رساند، و اگر آنجا چیزی گوش ندهد لاگ می‌نویسد `nothing is listening on 127.0.0.1:2002 on THIS server`.
+- **3x-ui:** Target Port دامنه را موقتاً `2053` کن و `https://<دامنه-railway>/` را باز کن. اول‌بار نام کاربری و رمز هر دو `admin` است؛ **همان لحظه عوضشان کن.** یک **inbound** بساز که **پورتش دقیقاً همان پورتی باشد که در Forwarded Ports ایران نوشتی** (در مثال `2002`). تونل ترافیک را به `127.0.0.1:2002` داخل کانتینر می‌رساند، و اگر آنجا چیزی گوش ندهد لاگ می‌نویسد `nothing is listening on 127.0.0.1:2002 on THIS server`.
 - **کلاینت:** در کانفیگ کاربر **آی‌پی سرور ایران** و **پورت بیرونی** (مثلاً `443`) را بگذار، نه آدرس Railway.
 
 ---
@@ -222,16 +214,12 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 ## متغیرها
 
-در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XUI_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER`، `GOOSE` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `deploy/fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
+در **Railway ← Variables** تنظیم می‌شوند. روی Fly.io، `TUNNEL_LINK`، `TEST_LINK`، `PANEL_PASSWORD`، `XRAY_PANEL`، `REBECCA_NODE_BUNDLE`، `REBECCA_NODE_TO_MASTER` و `REBECCA_CONTROL_BOOTSTRAP` به شکل secret در Fly می‌روند (GitHub Action و `fly-deploy.sh` خودشان می‌گذارند)، `PANEL_PORT` باید با پورت پنل در `fly.toml` یکی باشد (اسکریپت خودش تنظیم می‌کند).
 
 | متغیر | الزامی؟ | پیش‌فرض | توضیح |
 |---|---|---|---|
-| `TUNNEL_LINK` | برای ساخت تونل | خالی | Setup Link کامل `backpack://…` (کل خط `sudo backpack link apply 'backpack://…'` هم که کنارش چاپ می‌شود قبول است). برای دیپلوی اختیاری است: خالی باشد، بقیه اجرا می‌شوند و تونلی ساخته نمی‌شود. **توکن تونل داخل آن است؛ محرمانه نگهش دار.** |
+| `TUNNEL_LINK` | برای ساخت تونل | خالی | Setup Link کامل `backpack://…` (کل خط `sudo backpack link apply 'backpack://…'` هم که کنارش چاپ می‌شود قبول است). خالی باشد، تونل ساخته نمی‌شود. **توکن تونل داخل آن است؛ محرمانه نگهش دار.** |
 | `TEST_LINK` | نه | خالی | لینک تست اتصال `backpack://t.…` (یا کل خط `sudo backpack link apply 'backpack://t.…'`). «تست اتصال» (Connection Test) خود BackPack را موقع بالا آمدن کانتینر اجرا می‌کند و نتیجه را در لاگ چاپ می‌کند. [آزمایش اتصال](#آزمایش-اتصال). بعد از تمام شدن تست پاکش کن |
-| `CTUNNEL_LINK` | نه | خالی | لینک `ctunnel://…` با روش Reverse لایه ۴: [C-Tunnel](#ctunnel) را کنار BackPack اجرا می‌کند؛ `off` خاموشش می‌کند |
-| `CTUNNEL_TEST_LINK` | نه | خالی | لینک `ctunnel-test://…`: [تست اتصال C-Tunnel](#ctunnel) را اجرا می‌کند |
-| `EZTUNNEL_CODE` | نه | خالی | کد جفت‌سازی `ezt1-…` یک تونل Reverse: [EZTunnel](#eztunnel) را کنار BackPack اجرا می‌کند؛ `off` خاموشش می‌کند |
-| `GOOSE` | نه | خاموش | `yes` سرور [GooseRelayVPN](#goose) را روی پورت `9443` اجرا می‌کند و `no` آن را برمی‌دارد. روی Fly.io خالی باشد، وضعیت قبلی می‌ماند |
 | `XRAY_PANEL` | نه | `sanaei` | کنار تونل چه اجرا شود: `sanaei` (پنل 3x-ui؛ `3x-ui` هم قبول است) یا `rebecca` (فقط نود ربکا؛ `rebecca-node` هم قبول است). هر مقدار دیگری کانتینر را با پیام خطا در لاگ متوقف می‌کند |
 | `REBECCA_NODE_BUNDLE` | در حالت نود | خالی | **بستهٔ نصب نود** (Node install bundle) که پنل ربکا برای این نود می‌دهد، کامل: گواهی و کلید خصوصی. [راه‌اندازی نود ربکا](#راهاندازی-نود-ربکا). **محرمانه است.** |
 | `REBECCA_NODE_PORT` | نه | `62050` | فقط حالت نود. پورتی که نود رویش گوش می‌دهد: همان که پنل بهش وصل می‌شود، TCP Proxy ریل‌وی باید به آن اشاره کند و تونل به آن فوروارد می‌کند. عددی از `1` تا `65535`؛ نه `62051` (API خود Xray که نود از آن استفاده می‌کند) و نه برابر `PANEL_PORT` |
@@ -240,7 +228,6 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 | `REBECCA_CONTROL_BOOTSTRAP` | نه | خالی | فقط حالت نود. کل فایل bootstrap که از پنل دانلود می‌کنی: راه رسیدن نود به پنل. ممکن است رمز پروکسی داخلش باشد؛ محرمانه نگهش دار |
 | `PANEL_PASSWORD` | توصیه می‌شود | تصادفی | رمز پنل BackPack، ۸ تا ۱۲۸ کاراکتر |
 | `PANEL_PORT` | نه | `7777` | پورت پنل BackPack. Target Port دامنهٔ Railway (یا پورت پنل در `fly.toml`) باید همین باشد |
-| `XUI_PASSWORD` | نه | تصادفی | رمز پنل 3x-ui (حداقل ۸ کاراکتر؛ کاربر `XUI_USERNAME`، پیش‌فرض `admin`) |
 | `BACKPACK_WEBUI` | نه | `true` | `false` یعنی پنل وب BackPack اجرا نشود (حدود ۲۵ مگابایت رم؛ روی `PANEL_PORT` چیزی گوش نمی‌دهد، پس دامنه را روی `2053` بگذار). [هزینه‌ها](#هزینهها) |
 | `BACKPACK_MONITOR` | نه | `true` | `false` یعنی watchdog، هشدارها و بات تلگرام BackPack اجرا نشود (حدود ۲۵ مگابایت رم). تونلی که پروسه‌اش بمیرد را supervisord همچنان دوباره بالا می‌آورد. [هزینه‌ها](#هزینهها) |
 
@@ -264,9 +251,9 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 «تست اتصال» BackPack برای ترنسپورت‌های مبتنی بر HTTPS به سه برنامهٔ کمکی نیاز دارد: NaiveProxy و sing-box برای **Naive / HTTP2** و Xray برای **XHTTP / TLS** و **REALITY / Vision**. بدون آن‌ها این ردیف‌ها *Skipped* می‌شوند. این ایمیج همه را موقع build نصب می‌کند، پس در هر بار بالا آمدن کانتینر آماده‌اند.
 
-- همان ریلیزهایی هستند که خود BackPack ثابت (pin) کرده؛ با SHA256 بررسی می‌شوند و در `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/` می‌روند، تنها جایی که BackPack نگاه می‌کند. `install.sh` خود BackPack اینجا اجرا نمی‌شود (روی Alpine نصب NaiveProxy را رد می‌کند)؛ `backpack/helpers.sh` همان کار را می‌کند. NaiveProxy و sing-box برای glibc ساخته شده‌اند، برای همین ایمیج یک glibc کوچک (حدود ۳٫۶ مگابایت) هم دارد.
+- همان ریلیزهایی هستند که خود BackPack ثابت (pin) کرده؛ با SHA256 بررسی می‌شوند و در `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/` می‌روند، تنها جایی که BackPack نگاه می‌کند. `install.sh` خود BackPack اینجا اجرا نمی‌شود (روی Alpine نصب NaiveProxy را رد می‌کند)؛ `helpers.sh` همان کار را می‌کند. NaiveProxy و sing-box برای glibc ساخته شده‌اند، برای همین ایمیج یک glibc کوچک (حدود ۳٫۶ مگابایت) هم دارد.
 - اگر دانلودی خطا بدهد، checksum نخواند، یا یکی از هسته‌ها نباشد یا اجرا نشود، **build خطا می‌دهد**؛ پس ایمیجی بدون هسته‌ها هرگز دیپلوی نمی‌شود.
-- **برای اطمینان از یک دیپلوی:** ته لاگ build و ابتدای لاگ دیپلوی خط‌های `[helpers] OK naive …` و `OK sing-box …` و `OK xray …` را نشان می‌دهند. اگر `[helpers] WARNING … probably pins another version` دیدی، یعنی BackPack تازه‌تر ورژن دیگری از هسته‌ها می‌خواهد: pinهای بالای `backpack/helpers.sh` را به‌روز کن.
+- **برای اطمینان از یک دیپلوی:** ته لاگ build و ابتدای لاگ دیپلوی خط‌های `[helpers] OK naive …` و `OK sing-box …` و `OK xray …` را نشان می‌دهند. اگر `[helpers] WARNING … probably pins another version` دیدی، یعنی BackPack تازه‌تر ورژن دیگری از هسته‌ها می‌خواهد: pinهای بالای `helpers.sh` را به‌روز کن.
 
 ---
 
@@ -276,7 +263,7 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 
 | `XRAY_PANEL` | چه اجرا می‌شود | از کجا مدیریت می‌کنی |
 |---|---|---|
-| خالی، یا `sanaei` | پنل [3x-ui](https://github.com/MHSanaei/3x-ui) (ثنایی) | همین کانتینر، پورت `2053`. رمز: `XUI_PASSWORD`، وگرنه رمز تصادفی در لاگ |
+| خالی، یا `sanaei` | پنل [3x-ui](https://github.com/MHSanaei/3x-ui) (ثنایی) | همین کانتینر، پورت `2053`. ورود اول `admin` / `admin` است؛ همان لحظه عوضش کن |
 | `rebecca` | فقط [rebecca-node](https://github.com/rebeccapanel/rebecca-node) (نود ربکا). **هیچ پنلی اینجا اجرا نمی‌شود** | از [پنل ربکای](https://github.com/rebeccapanel/Rebecca) خودت روی سرور دیگر (مثلاً ایران)، از داخل تونل |
 
 - **داده‌های هر دو حالت در همان یک Volume می‌ماند** (`/etc/x-ui`؛ نود پوشهٔ `rebecca-node` داخل آن را استفاده می‌کند). با رفت‌وبرگشت بین دو حالت چیزی پاک نمی‌شود، ولی inboundها و کاربرهای 3x-ui هم به پنل ربکا منتقل نمی‌شوند.
@@ -354,7 +341,7 @@ PANEL_PASSWORD=choose-a-strong-password
 
 ```bash
 export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
-bash deploy/fly-deploy.sh        # همراه TUNNEL_LINK و PANEL_* ، مثل بخش Fly.io
+bash fly-deploy.sh        # همراه TUNNEL_LINK و PANEL_* ، مثل بخش Fly.io
 ```
 
 <div dir="rtl">
@@ -455,7 +442,7 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - **انتظار نمی‌رود** محدودیت سرعت و آی‌پی کاربران یا پروتکل‌های غیر Xray (OpenVPN، WireGuard و …) داخل کانتینر کار کنند؛ به فایروال و امکانات کرنل نیاز دارند. این‌ها تست نشده‌اند.
 - دکمهٔ **Restart service** نود در پنل کار می‌کند: نود دستور `rebecca-node` همین کانتینر را اجرا می‌کند و آن برنامهٔ نود را ری‌استارت می‌کند (چند ثانیه؛ پنل خودش دوباره وصل می‌شود). روی پنلی که کار دیگری در آن انجام نمی‌شود، بار دوم ممکن است نادیده گرفته شود: پنل شمارهٔ بار قبل را به آن می‌دهد و نود که شماره‌های دیده‌شده را به خاطر دارد، بدون ری‌استارت از حافظه جواب می‌دهد. اول یک تغییر دیگر در پنل بده، یا در شل کانتینر `rebecca-node restart` را بزن. **Update service** کاری نمی‌کند: نود بخشی از ایمیج است و لاگ همین را می‌گوید؛ برای ورژن دیگر دوباره دیپلوی کن (پایین). دکمهٔ **Reboot host** را نزن؛ برای سرور معمولی است.
 - همین دستور در شل کانتینر هم کار می‌کند: `rebecca-node status`، `restart`، `down`، `up`، `version`.
-- rebecca-node هنگام build همیشه **آخرین نسخه** است (با `.sha256` منتشرشده‌اش چک می‌شود؛ اگر آخرین نسخه هنوز فایل نداشته باشد، نسخهٔ قبلی گرفته می‌شود) و Xray روی `v26.11.9` ثابت است. برای ثابت کردن نود، `REBECCA_NODE_VERSION` را در `Dockerfile` عوض کن؛ برای Xray، `Dockerfile` و `rebecca/rebecca.sha256` را. نسخهٔ تازهٔ نود فقط با دیپلوی دوباره می‌آید.
+- rebecca-node هنگام build همیشه **آخرین نسخه** است (با `.sha256` منتشرشده‌اش چک می‌شود) و Xray روی `v26.11.9` ثابت است. برای ثابت کردن نود، `REBECCA_NODE_VERSION` را در `Dockerfile` عوض کن؛ برای Xray، `Dockerfile` و `rebecca.sha256` را. نسخهٔ تازهٔ نود فقط با دیپلوی دوباره می‌آید.
 - اگر قبلاً هستهٔ Xray را **از داخل پنل** آپدیت کرده‌ای، آن نسخه در Volume است و به‌جای نسخهٔ ایمیج اجرا می‌شود (لاگ همین را می‌گوید).
 
 ---
@@ -498,71 +485,6 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 
 ---
 
-## خط فرمان سرور ایران (bprw)
-
-تونل‌ها را از سرور ایران تست کن و بساز. سرور خارج فقط یک متغیر می‌خواهد: `BPRW_LINK`.
-
-روی سرور ایران (Python 3.8 به بالا و openssl):
-
-```bash
-curl -fsSLo bprw https://raw.githubusercontent.com/DariushDashtiRahmatAbadi/Backpack-Railway/main/cli/bprw.py
-sudo python3 bprw install
-sudo bprw
-```
-
-منو: تست (همه یا انتخابی با space)، ساخت درختی تونل (هسته ← خانواده ← متد ← پورت‌ها) و مدیریت. حرکت با فلش، انتخاب با Enter، برگشت با q. آی‌پی سرور خودکار پیدا می‌شود.
-
-### وب پنل
-
-```bash
-sudo bprw panel
-```
-
-آدرس و رمز پنل را چاپ می‌کند (پورت 7788، HTTPS با گواهی خود سرور، پس مرورگر یک بار هشدار می‌دهد). در پنل: ساخت، توقف، ری‌استارت، حذف و لاگ تونل‌ها، تست انتخابی، لینک سرور خارج و تنظیمات. رمز دلخواه: `--password`، پورت: `--port`.
-
-### هر تونل یک سرویس جدا
-
-هر تونل پروسس خودش را دارد (`bprw-tunnel@NAME`) و چند تونل هم‌زمان کار می‌کنند. سرویس `bprw` کنترل و پنل را اجرا می‌کند. بدون systemd: `sudo bprw daemon`.
-
-### فقط هسته‌های لازم
-
-```bash
-sudo bprw install --cores backpack,eztunnel   # backpack، eztunnel، dns
-```
-
-(یا منوی Cores و تنظیمات پنل.) هستهٔ انتخاب‌نشده روی ایران نصب نمی‌شود و در ایمیج سرور خارج هم ساخته نمی‌شود، پس دیپلوی سریع‌تر است. این انتخاب داخل لینک است؛ بعد از تغییرش لینک جدید را در `BPRW_LINK` بگذار و دوباره دیپلوی کن. BackPack سرور خارج همیشه ساخته می‌شود.
-
-بدون منو:
-
-```bash
-sudo bprw link                         # اگر آی‌پی اشتباه بود: --host <IP>
-sudo bprw test                         # همه
-sudo bprw test --only eztunnel,backpack/wsmux
-sudo bprw apply best --ports 443,8443=2053
-```
-
-- لینک را در متغیر `BPRW_LINK` سرور خارج (Fly یا Railway) بگذار. لینک رمز است؛ جایی منتشرش نکن.
-- در فایروال سرور ایران باز باشد: TCP 7788 (پنل) و 8880، و TCP/UDP 8881 و 8901 به بعد (یکی برای هر تونل)، به‌علاوهٔ پورت‌هایی که فوروارد می‌کنی.
-- تست‌ها پشت سر هم اجرا می‌شوند. تست از پنل تونل‌ها را قطع نمی‌کند؛ `bprw test` در خط فرمان سرویس `bprw` را موقتاً متوقف می‌کند.
-- `8443=2053` یعنی پورت 8443 ایران به پورت 2053 سرور خارج برود.
-- فعلاً فقط فوروارد TCP.
-
-**تونل‌های SlipGate و DNS** (۱۳ متد: DNSTT، NoizDNS، VayDNS، Slipstream، Soar، NaiveProxy، MasterDnsVPN؛ NaiveProxy روی TCP 443 سرور خارج است، نه DNS): سرور خارج باید روی Fly با `SLIPGATE_DOMAIN` باشد (بخش SlipGate). کلاینت‌ها و تنظیمات آن‌ها از طریق همان لینک از سرور خارج گرفته می‌شوند؛ کار دستی لازم نیست.
-
-- تست، آن‌ها را هم اجرا می‌کند: `sudo bprw test --only dns`
-- ساخت، یک پراکسی SOCKS5 روی سرور ایران می‌دهد: `sudo bprw apply dns/vaydns-socks --listen 127.0.0.1:1080`
-- اگر DNS پیش‌فرض کار نکرد، از منوی «DNS resolvers» ریزالور دیگری بده.
-- روی سرور ایران `ssh` و برای Slipstream اوبونتو 22.04 به بالا لازم است.
-
-### تازه‌ها در نسخهٔ 0.1.0
-
-- ساخت تونل درختی است: هسته ← خانواده ← متد (فلش‌ها و Enter).
-- `sudo bprw qr` و دکمهٔ «لینک‌ها و QR» در پنل: لینک `BPRW_LINK`، پراکسی‌های SOCKS5 و بعد از تست DNS، لینک‌های `slipnet://`.
-- بخش «متغیرهای سرور خارج» در پنل: از فرم، متن آماده برای Railway یا Fly ساخته می‌شود. مقدارها در مرورگر می‌مانند و ذخیره یا ارسال نمی‌شوند.
-- متدها: ۲۰ متد BackPack، ۵ متد EZTunnel، ۱۴ متد C-Tunnel و ۱۳ متد SlipGate/MasterDNS.
-- اضافه نشده: تونل‌های Direct بک‌پک (روی Fly و Railway کار نمی‌کنند) و GooseRelay (به Apps Script خودتان نیاز دارد).
-- `pck` تست نشده است.
-
 ## تنظیم پورت‌ها
 
 در ایران، **Forwarded Ports** مشخص می‌کند هر پورت بیرونی به کدام پورت **داخل کانتینر** برود:
@@ -598,9 +520,9 @@ sudo bprw apply best --ports 443,8443=2053
 
 برای نگه داشتنشان: روی بوم پروژه در Railway راست‌کلیک کن ← **Volume** (یا `Ctrl+K` و جستجوی Volume)، آن را به سرویس وصل کن و **Mount Path** را `/etc/x-ui` بگذار. برای هر دو حالت همین مسیر است (نود ربکا فایل‌هایش را در `/etc/x-ui/rebecca-node` نگه می‌دارد). فقط همین مسیر پیشنهاد می‌شود؛ Volume روی `/etc/backpack` آزمایش نشده است.
 
-روی **Fly.io** هم همین‌طور است، و بدتر: فایل‌سیستم نه فقط با دیپلوی، بلکه با هر ری‌استارت یا توقف ماشین هم از نو ساخته می‌شود. `fly.toml` این مخزن یک Volume به نام `xui_data` را روی `/etc/x-ui` می‌گذارد و `deploy/fly-deploy.sh` آن را (در region همان ماشین) برایت می‌سازد. بدون این Volume این داده‌ها با هر ری‌استارت پاک می‌شوند (3x-ui با دیتابیس و رمز تازه بالا می‌آید). کانتینر نبودن Volume را در لاگ هشدار می‌دهد.
+روی **Fly.io** هم همین‌طور است، و بدتر: فایل‌سیستم نه فقط با دیپلوی، بلکه با هر ری‌استارت یا توقف ماشین هم از نو ساخته می‌شود. `fly.toml` این مخزن یک Volume به نام `xui_data` را روی `/etc/x-ui` می‌گذارد و `fly-deploy.sh` آن را (در region همان ماشین) برایت می‌سازد. بدون این Volume این داده‌ها با هر ری‌استارت پاک می‌شوند (3x-ui به `admin` / `admin` برمی‌گردد). کانتینر نبودن Volume را در لاگ هشدار می‌دهد.
 
-روی هر پلتفرم، `system/entrypoint.sh` با هر بار شروع پورت پنل 3x-ui را به `2053` برمی‌گرداند؛ بقیهٔ چیزهای داخل Volume (کاربران، inboundها، رمز ادمین) می‌مانند.
+روی هر پلتفرم، `entrypoint.sh` با هر بار شروع پورت پنل 3x-ui را به `2053` برمی‌گرداند؛ بقیهٔ چیزهای داخل Volume (کاربران، inboundها، رمز ادمین) می‌مانند.
 
 ---
 
@@ -636,7 +558,7 @@ sudo bprw apply best --ports 443,8443=2053
 
 ### Fly.io
 
-Fly ماشینی را که ترافیک وبِ ورودی نداشته باشد متوقف می‌کند و در اولین دیپلوی به‌طور پیش‌فرض **دو ماشین** می‌سازد. هر دو برای این پروژه مضرند: تونل فقط خروجی می‌زند و Fly برنامه را بی‌ترافیک می‌بیند؛ و دو ماشین با یک `TUNNEL_LINK` تونل را از هم می‌گیرند، آن هم هر کدام با دیتابیس خالیِ پنلِ خودش. فایل `fly.toml` این مخزن هر دو را خاموش می‌کند (بدون توقف خودکار، یک ماشین، ۵۱۲ مگابایت، Volume روی `/etc/x-ui`) و `deploy/fly-deploy.sh` کل دیپلوی را برایت انجام می‌دهد.
+Fly ماشینی را که ترافیک وبِ ورودی نداشته باشد متوقف می‌کند و در اولین دیپلوی به‌طور پیش‌فرض **دو ماشین** می‌سازد. هر دو برای این پروژه مضرند: تونل فقط خروجی می‌زند و Fly برنامه را بی‌ترافیک می‌بیند؛ و دو ماشین با یک `TUNNEL_LINK` تونل را از هم می‌گیرند، آن هم هر کدام با دیتابیس خالیِ پنلِ خودش. فایل `fly.toml` این مخزن هر دو را خاموش می‌کند (بدون توقف خودکار، یک ماشین، ۵۱۲ مگابایت، Volume روی `/etc/x-ui`) و `fly-deploy.sh` کل دیپلوی را برایت انجام می‌دهد.
 
 #### خودکار: GitHub Actions (پیشنهادی)
 
@@ -659,7 +581,7 @@ fly tokens create org -o personal -x 8760h
 | Secret | مقدار |
 |---|---|
 | `FLY_API_TOKEN` | توکن قدم ۲ |
-| `TUNNEL_LINK` | اختیاری: Setup Link تونل BackPack (بدون آن تونلی ساخته نمی‌شود) |
+| `TUNNEL_LINK` | Setup Link تونل BackPack |
 | `TEST_LINK` | اختیاری: لینک تست اتصال، [آزمایش اتصال](#آزمایش-اتصال) |
 | `PANEL_PASSWORD` | یک رمز قوی |
 | `REBECCA_NODE_BUNDLE` | فقط نود ربکا: [بستهٔ نصب نود](#راهاندازی-نود-ربکا)، کامل |
@@ -680,8 +602,6 @@ fly tokens create org -o personal -x 8760h
 | `backpack_webui` | پنل وب BackPack | روشن |
 | `backpack_monitor` | watchdog | روشن |
 | `tunnel_link` | Setup Link | Secret |
-| `ctunnel_link`، `ctunnel_test_link` | لینک‌های [C-Tunnel](#ctunnel) | Secret |
-| `eztunnel_code` | کد [EZTunnel](#eztunnel) | Secret |
 | `test_link` | لینک تست اتصال | Secret |
 | `panel_password` | رمز پنل BackPack | Secret |
 | `panel_port` | پورت پنل BackPack | `7777` |
@@ -693,13 +613,12 @@ fly tokens create org -o personal -x 8760h
 | `slipgate` | `yes`، `no` یا `default` | وضعیت قبلی app |
 | `slipgate_domain` | دامنهٔ SlipGate | مقدار قبلی |
 | `slipgate_password` | رمز SlipGate | Secret یا خودکار |
-| `slipgate_options` | `user=` `disable=` `naive_domain=` `masterdns=` `masterdns_domain=` `masterdns_encryption=` | خالی |
-| `goose` | [GooseRelayVPN](#goose): `yes`، `no` یا `default` | وضعیت قبلی app |
+| `slipgate_options` | `user=` `disable=` `naive_domain=` | خالی |
 
 - مقدارهای محرمانه در لاگ پنهان می‌شوند، ولی Secrets امن‌تر است. لاگ Actions در Fork عمومی را همه می‌بینند.
 - `panel_port` و `rebecca_node_public` را در هر دیپلوی بده (یا Variable بگذار).
 - مقدارهایی که روی app رفته‌اند می‌مانند. خالی گذاشتن کادر آن‌ها را پاک نمی‌کند؛ برای پاک کردن: `fly secrets unset <NAME> -a <app>`.
-- `TUNNEL_LINK` اختیاری است: بدون آن اپ تازه بدون تونل BackPack اجرا می‌شود و اپ موجود لینک قبلی را نگه می‌دارد.
+- Secret `TUNNEL_LINK` (یا `TEST_LINK`) در هر دیپلوی لازم است، حتی اگر فقط SlipGate را عوض می‌کنی.
 
 **Variables** اختیاری (تب *Variables* همان صفحه): `FLY_APP_NAME` (نام app؛ باید در Fly یکتا باشد)، `FLY_REGION` (پیش‌فرض `fra`؛ اگر app از قبل وجود داشته باشد، region ماشین همان استفاده می‌شود و مقدار متفاوت اسکریپت را با توضیح متوقف می‌کند، چون Volume فقط در region همان ماشین کار می‌کند)، `FLY_ORG` (پیش‌فرض `personal`)، `FLY_VM_MEMORY` (پیش‌فرض `512`؛ `256` فقط برای نود ربکا است، [هزینه‌ها](#هزینهها))، `XRAY_PANEL` (`sanaei` یا `rebecca`)، و `FLY_AUTODEPLOY` = `true` برای دیپلوی دوباره با هر push. بعد از **Sync fork** هم workflow را دوباره اجرا کن (یا از `FLY_AUTODEPLOY` استفاده کن).
 
@@ -712,8 +631,7 @@ fly tokens create org -o personal -x 8760h
 | بدون TLS | `80` `8080` `8880` `2052` `2082` `2086` `2095` |
 | با TLS | `443` `2053` `2083` `2087` `2096` `8443` |
 
-- `2053` در حالت 3x-ui خود پنل است (با HTTPS خود Fly). در حالت ربکا `deploy/fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
-- هر پورت فقط وقتی جواب می‌دهد که چیزی روی آن گوش کند: اول در پنل inbound بساز.
+- `2053` در حالت 3x-ui باز نیست، چون خود پنل روی آن است. در حالت ربکا `fly-deploy.sh` و workflow بازش می‌کنند، به شرطی که `XRAY_PANEL` = `rebecca` داده شده باشد.
 - در 3x-ui سرویس subscription به‌طور پیش‌فرض روی `2096` است؛ برای inbound روی `2096` اول پورتش را عوض کن.
 - با SlipGate، `80` و `443` مال SlipGate است و `8443` مال پنل BackPack.
 - **کلادفلر:** یک رکورد `AAAA` با IPv6 برنامه (`fly ips list -a <app>`) بساز و Proxy را روشن کن. برای پورت‌های TLS حالت SSL/TLS را `Full` بگذار و روی inbound گواهی TLS بده.
@@ -729,7 +647,7 @@ export TUNNEL_LINK='backpack://...' PANEL_PASSWORD='choose-a-strong-password'
 export FLY_APP_NAME=my-unique-app-name      # حروف کوچک انگلیسی، عدد، خط تیره
 # برای نود ربکا:  export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
 fly auth login
-bash deploy/fly-deploy.sh
+bash fly-deploy.sh
 ```
 
 <div dir="rtl">
@@ -738,10 +656,9 @@ bash deploy/fly-deploy.sh
 
 #### بعد از دیپلوی
 
-- **IP عمومی:** دیپلوی ساده (`fly deploy` یا دیپلوی از GitHub در داشبورد Fly) برای این پروژه IP نمی‌گیرد، چون پورت‌هایی غیر از 80 و 443 دارد. در داشبورد ← اپ ← Overview، **Shared IPv4** و **Dedicated IPv6** را بگیر (هر دو رایگان). workflow و `deploy/fly-deploy.sh` خودشان می‌گیرند. اگر IP نباشد، لاگ خط `[fly] WARNING` دارد.
 - آدرس عمومی `https://<app>.fly.dev:7777/<path>/` پنل BackPack را نشان می‌دهد.
-- پنل 3x-ui: `https://<app>.fly.dev:2053/`. رمز `XUI_PASSWORD` است، وگرنه خط `[3x-ui] new login` در `fly logs`.
-- صفحهٔ **Launch from GitHub** خود Fly یک `fly.toml` جداگانه را در شاخهٔ تازه (`flyio-new-files`) می‌نویسد که ممکن است region و پورت‌ها را عوض کند. آن شاخه را مرج نکن؛ از workflow یا `deploy/fly-deploy.sh` استفاده کن.
+- پنل 3x-ui عمومی نیست. `fly proxy 2053:2053 -a <app>` را بزن و `http://localhost:2053/` را باز کن؛ رمز اول‌بارِ `admin` / `admin` را همان لحظه عوض کن.
+- صفحهٔ **Launch from GitHub** خود Fly یک `fly.toml` جداگانه را در شاخهٔ تازه (`flyio-new-files`) می‌نویسد که ممکن است region و پورت‌ها را عوض کند. آن شاخه را مرج نکن؛ از workflow یا `fly-deploy.sh` استفاده کن.
 - اسکریپت تعداد ماشین‌ها را خودش چک می‌کند. اگر در `fly machine list` دو ماشین دیدی، `fly scale count 1` را اجرا کن.
 - اگر قبلاً appی با دو ماشین و بدون Volume داری، تمیزترین راه `fly apps destroy <app>` و اجرای دوبارهٔ workflow است. چیزی از دست نمی‌رود که دیپلوی بعدی هم پاکش نکند.
 
@@ -771,50 +688,9 @@ fly machine list                                     # باید دقیقاً ی�
 
 ---
 
-<a id="goose"></a>
-
-## GooseRelayVPN (اختیاری)
-
-[GooseRelayVPN](https://github.com/kianmhz/GooseRelayVPN) یک اتصال جدا از BackPack است: کلاینت (SOCKS5) ← گوگل (Apps Script) ← این سرور ← اینترنت.
-
-**روشن کردن:** متغیر `GOOSE=yes` (در GitHub Actions کادر `goose` = `yes`). کلید خودکار ساخته می‌شود و روی Volume می‌ماند.
-
-1. در لاگ، خط‌های `[goose]` را ببین: کلید، آدرس سرور و `client_config.json`.
-2. [Code.gs](https://github.com/kianmhz/GooseRelayVPN/blob/v1.7.1/apps_script/Code.gs) را کپی کن، آدرس خط `[goose]` لاگ را در `RELAY_URLS` بگذار و در [script.google.com](https://script.google.com) پیست کن. بعد **Deploy ← New deployment ← Web app** با Execute as: Me و دسترسی Anyone.
-3. Deployment ID را در `script_keys` فایل کلاینت بگذار و [کلاینت](https://github.com/kianmhz/GooseRelayVPN/releases) را اجرا کن. پراکسی: `127.0.0.1:1080`.
-
-- **Fly.io:** آدرس `https://<app>.fly.dev:9443/tunnel` است.
-- **Railway:** به TCP Proxy روی پورت `9443` نیاز دارد (workflow می‌سازد). بعد از ساختن دستی، دوباره دیپلوی کن. اگر TCP Proxy را نود ربکا گرفته، شاید نتوانی دومی بسازی.
-- محدودیت: حدود ۲۰ هزار درخواست در روز برای هر حساب گوگل، فقط TCP. از حساب اصلی گوگلت استفاده نکن.
-- هر کسی که کلید را داشته باشد به سرویس‌های داخلی همین سرور هم دسترسی دارد؛ کلید را به کسی نده و رمز پیش‌فرض پنل ثنایی را عوض کن.
-
-<a id="ctunnel"></a>
-
-## C-Tunnel (اختیاری)
-
-[C-Tunnel](https://github.com/CIAUB/C-Tunnel) (با لایسنس AGPL-3.0) به‌عنوان تونل دوم به سرور ایران، کنار BackPack اجرا می‌شود. متغیر `CTUNNEL_LINK` را بگذار (در GitHub Actions: secret با همین نام یا کادر `ctunnel_link`). مقدار `off` آن را خاموش می‌کند.
-
-1. روی سرور ایران در C-Tunnel یک تونل با روش **Reverse لایه ۴** بساز (`tcp`، `tcpmux`، `ws`، `wsmux`، `wss`، `wssmux`، `udp`، `atlas`، `helios` و…). IP خارجی که می‌پرسد در تونل تک‌مسیره چک نمی‌شود (احراز با توکن است)، پس عوض شدن آدرس اپ مشکلی ندارد؛ چند IP (multipath) را روشن نکن.
-2. پورت‌ها را به پورت inboundهای اینجا هدایت کن؛ پورت‌های سمت ایران باید با پورت‌های BackPack فرق داشته باشند.
-3. لینک `ctunnel://…` را در `CTUNNEL_LINK` بگذار و دیپلوی کن. نتیجه در خط‌های `[ctunnel]` لاگ است.
-
-روش‌های دیگر (حالت Direct یا هر چیزی که کارت شبکه بخواهد) رد می‌شوند، چون در کانتینر اجرا نمی‌شوند. برای سنجیدن روش‌ها، لینک `ctunnel conntest-server` را در `CTUNNEL_TEST_LINK` بگذار، خط‌های `[ctunnel-test]` را بخوان و بعد پاکش کن. هر دو لینک رمز دارند؛ فقط در Variables یا secretها نگهشان دار.
-
-<a id="eztunnel"></a>
-
-## EZTunnel (اختیاری)
-
-[EZTunnel](https://github.com/B3hnamR/EZTunnel) (با لایسنس AGPL-3.0) یک تونل دیگر به سرور ایران است که کنار BackPack اجرا می‌شود. متغیر `EZTUNNEL_CODE` را بگذار (در GitHub Actions: secret با همین نام یا کادر `eztunnel_code`). مقدار `off` آن را خاموش می‌کند.
-
-1. روی سرور ایران EZTunnel **نسخهٔ v0.18.0** (همان نسخه‌ای که اینجا ساخته می‌شود) را نصب کن و یک تونل **Reverse** بساز. حالت‌های raw و TUN کار نمی‌کنند، چون دسترسی شبکه‌ای می‌خواهند که کانتینر ندارد.
-2. پورت‌ها را به پورت اینباندهای همین‌جا (مقصد روی `127.0.0.1`) فوروارد کن و پورت‌هایی روی ایران بردار که تونل‌های دیگر استفاده نکرده‌اند.
-3. کد جفت‌سازی `ezt1-…` را در `EZTUNNEL_CODE` بگذار و دیپلوی کن. نتیجه در خط‌های `[eztunnel]` لاگ است.
-
-کانتینر خودش به سرور ایران وصل می‌شود و اینجا پورت عمومی لازم ندارد. کد شامل کلید تونل است؛ فقط در secretها نگهش دار و برای کسی نفرست.
-
 <a id="slipgate"></a>
 
-## SlipGate (۱۰ تونل و MasterDnsVPN، در همان app)
+## SlipGate (۱۰ تونل، در همان app)
 
 [SlipGate](https://github.com/anonvector/slipgate) داخل **همان app و همان ماشین Fly.io** اجرا می‌شود، ولی اتصال‌هایش کاملاً جداست و از تونل BackPack و سرور ایران رد نمی‌شود. کاربر با اپ **SlipNet** وصل می‌شود.
 
@@ -825,8 +701,6 @@ fly machine list                                     # باید دقیقاً ی�
 | `vaydns-socks` / `vaydns-ssh` | `v.` / `vs.` | DNS |
 | `soar-direct` / `soar-ssh` | `r.` / `rs.` | DNS |
 | `naive-socks` / `naive-ssh` | خود دامنه | HTTPS روی 443 |
-
-[MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN) (MIT) هم جزو همین بخش است، پشت همان روتر DNS و روی زیردامنهٔ `m`. کلاینت خودش را دارد (نه SlipNet). جزئیات و متغیرها: [`slipgate/README.md`](slipgate/README.md#masterdns)
 
 ### نیازها
 
@@ -844,7 +718,7 @@ fly machine list                                     # باید دقیقاً ی�
 |---|---|---|
 | `A` | `ns` | IPv4 اختصاصی |
 | `A` | `@` | IPv4 اختصاصی |
-| `NS` | `t`، `ts`، `s`، `ss`، `v`، `vs`، `r`، `rs`، `m` (هر کدام یک رکورد) | `ns.mydomain.com` |
+| `NS` | `t`، `ts`، `s`، `ss`، `v`، `vs`، `r`، `rs` (هر کدام یک رکورد) | `ns.mydomain.com` |
 
 در Cloudflare رکوردهای `A` باید **DNS only** باشند.
 
@@ -861,7 +735,7 @@ fly ssh console -a <app> -C slipgate-links     # همهٔ لینک‌ها یک�
 
 - پنل BackPack به `https://<app>.fly.dev:8443/<path>/` می‌رود (443 مال NaiveProxy می‌شود).
 - حافظه 1024 مگابایت می‌شود (مگر خودت `memory` بدهی) و یک IPv4 اختصاصی گرفته می‌شود.
-- inboundها نباید از پورت‌های داخلی `8444`، `8081`، `51080`، `5310` تا `5317` و `5320` استفاده کنند.
+- inboundها نباید از پورت‌های داخلی `8444`، `8081`، `51080` و `5310` تا `5317` استفاده کنند.
 
 ### خاموش کردن
 
@@ -877,7 +751,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 
 - `soar-direct` رمز ندارد: هر کس دامنه و کلید عمومی آن را داشته باشد می‌تواند استفاده کند (فقط پورت‌های 53، 80، 443). اگر لازمش نداری `disable=soar-direct` بده.
 - کاربران SlipGate به پنل‌ها و سرویس‌های محلی ماشین دسترسی ندارند. اگر فایروال ساخته نشود، SlipGate روشن نمی‌شود.
-- شبکهٔ خصوصی سازمان Fly هم بسته است، پس لینک را فقط به افراد مطمئن بده.
+- شبکهٔ خصوصی سازمان Fly بسته نیست، پس لینک را فقط به افراد مطمئن بده.
 
 راهنمای کامل (تنظیمات، عیب‌یابی، جزئیات فنی): [`slipgate/README.md`](slipgate/README.md)
 
@@ -885,7 +759,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 
 ## امنیت
 
-- **3x-ui: `XUI_PASSWORD` را بگذار** (وگرنه رمز تصادفی در لاگ چاپ می‌شود؛ آن را در پنل عوض کن). پنل عمومی است و اسکن می‌شود. Web Base Path پنل را هم از تنظیمات 3x-ui می‌توانی عوض کنی.
+- **3x-ui: رمز را همان اول عوض کن** (اولین بار `admin` / `admin`). دامنهٔ Railway عمومی است و اسکن می‌شود (روی Fly.io فقط اگر پنل را عمومی کرده باشی). Web Base Path پنل را هم از تنظیمات 3x-ui می‌توانی عوض کنی.
 - **`REBECCA_NODE_BUNDLE` را هم محرمانه نگه دار** (فقط در Variables یا secretها). کلید خصوصی نود داخل آن است. اگر لو رفت، در پنل برای نود گواهی تازه بساز.
 - **لینک‌های `slipnet://` رمز دارند** و در `fly logs` هم دیده می‌شوند؛ لاگ را عمومی نفرست. اگر لو رفت، `SLIPGATE_PASSWORD` تازه بگذار و دیپلوی کن.
 - **`TUNNEL_LINK` (و `TEST_LINK`) را جایی غیر از Railway Variables یا secretهای Fly / GitHub ننویس** (نه در Fork، نه در چت، Issue یا لاگ). هر کس آن را داشته باشد می‌تواند به‌جای تو به سرور ایران وصل شود. اگر لو رفت، روی سرور ایران توکن را عوض کن و لینک تازه بگیر.
@@ -927,7 +801,7 @@ fly ips release <IPv4-اختصاصی> -a <app>
 | ربکا: در لینک کاربرها `{SERVER_IP}` یا آدرس اشتباه است | در پنل، **آدرس** و **پورت** هاست را تنظیم کن ([قدم ۵](#راهاندازی-نود-ربکا)) |
 | بعد از ری‌استارت در لاگ `Creating new database with admin/admin` می‌آید | دیتابیس 3x-ui روی Volume ماندگار نبوده ([ماندگاری داده‌ها](#ماندگاری-دادهها)) |
 | `securecookie: the value is not valid` در لاگ 3x-ui و مدام از پنل بیرون می‌افتی | مرورگر کوکی‌ای دارد که با دیتابیس قدیمیِ 3x-ui امضا شده. وقتی دیتابیس پاک شده یا دو ماشین روشن است (Fly.io) پیش می‌آید: مطمئن شو دقیقاً یک ماشین و Volume `xui_data` داری، بعد کوکی‌های آن سایت را پاک کن و دوباره وارد شو |
-| `autostopping machine … excess capacity` در `fly logs` | Fly ماشینِ بی‌ترافیک را متوقف کرده: app با `fly.toml` این مخزن دیپلوی نشده (`auto_stop_machines` باید `"off"` باشد). با workflow یا `deploy/fly-deploy.sh` دوباره دیپلوی کن |
+| `autostopping machine … excess capacity` در `fly logs` | Fly ماشینِ بی‌ترافیک را متوقف کرده: app با `fly.toml` این مخزن دیپلوی نشده (`auto_stop_machines` باید `"off"` باشد). با workflow یا `fly-deploy.sh` دوباره دیپلوی کن |
 | هنگام دیپلوی `needs volumes with name 'xui_data'` | در region ماشین Volume به نام `xui_data` نیست: `fly volumes create xui_data --region <region نشان‌داده‌شده در fly machine list> --size 1 -a <app>` |
 | Fly.io دو ماشین نشان می‌دهد | `fly scale count 1 -a <app>` (اسکریپت خودش این کار را می‌کند) |
 | تونل مدام قطع و وصل می‌شود | هر `TUNNEL_LINK` را فقط یک کانتینر باید داشته باشد؛ دومی اتصال اولی را می‌گیرد. Railway: Replicas روی ۱؛ Fly.io: یک ماشین؛ دیپلوی قدیمیِ جای دیگر را هم خاموش کن |
@@ -948,33 +822,30 @@ fly ips release <IPv4-اختصاصی> -a <app>
 
 | فایل | کار |
 |---|---|
-| `Dockerfile` | سه مرحله: یک مرحلهٔ موقت Debian که یک glibc کوچک می‌دهد، یک مرحلهٔ Debian برای SlipGate (فقط `amd64`، ورژن ثابت با SHA256) که در `/opt/slipgate` کپی می‌شود، و ایمیج 3x-ui که `supervisor bash curl gawk xz` و `ip`، `tc`، `ss` و `ping` واقعی (iproute2 و iputils؛ ردیف‌های GRE، xDi و SNI در تست اتصال صدایشان می‌کنند) را نصب می‌کند، باینری BackPack (تأیید با `SHA256SUMS`) را دانلود می‌کند، هسته‌های کمکی BackPack را نصب می‌کند (از طریق `backpack/helpers.sh`؛ اگر یکی نباشد build خطا می‌دهد)، `rebecca-node` و Xray (ورژن ثابت، تأیید با `rebecca/rebecca.sha256`) را دانلود می‌کند و اسکریپت‌ها را کپی می‌کند |
-| `backpack/helpers.sh` | هسته‌های کمکی BackPack (NaiveProxy، sing-box، Xray) را نصب و بررسی می‌کند: ریلیزهایی که BackPack ثابت کرده، با SHA256، در `/usr/local/lib/backpack/helpers/`. `install` و `verify` موقع build اجرا می‌شوند (خطا یعنی خطای build)؛ `verify` با هر شروع دوباره اجرا می‌شود و خط‌های `[helpers]` را چاپ می‌کند |
-| `system/entrypoint.sh` | `XRAY_PANEL` را می‌خواند و همان حالت را آماده می‌کند (3x-ui: دیتابیس و پورت `2053` که با هر شروع دوباره تنظیم می‌شود)، وضعیت هسته‌ها را گزارش می‌دهد (`backpack/helpers.sh verify`؛ کانتینر را هیچ‌وقت متوقف نمی‌کند)، `backpack/panel-config.sh` را اجرا می‌کند، بعد `exec supervisord` |
-| `system/supervisord.conf` | برنامه‌ها: `backpack-webui`، `backpack-monitor` و `tunnel-setup` و `connection-test` (هر دو یک‌بار مصرف)؛ فایل پنلِ انتخاب‌شده را هم می‌خواند |
-| `sanaei/panel-sanaei.conf` / `rebecca/panel-rebecca.conf` | برنامهٔ هر حالت: `x-ui`، یا `rebecca-node` |
-| `rebecca/rebecca-node.py` | `REBECCA_NODE_BUNDLE` و `REBECCA_NODE_PORT` را بررسی می‌کند، بسته را در Volume ذخیره می‌کند (مجوز `0600`) و `rebecca-node` را اجرا می‌کند |
-| `rebecca/rebecca-node-cli.sh` | به‌صورت دستور `rebecca-node` نصب می‌شود؛ دکمه‌های «Restart service» و «Update service» پنل، نود را مجبور به اجرای آن می‌کنند (نسخهٔ اصلی Docker یا systemd می‌خواهد). `restart`، `up`، `down`، `status` و `version` روی supervisord کار می‌کنند؛ `update` و بقیه می‌گویند که نود بخشی از ایمیج است |
-| `rebecca/rebecca.sha256` | چک‌سام دانلودهای Xray |
-| `backpack/panel-config.sh` | از `PANEL_*` فایل `/etc/backpack/webui.json` را می‌نویسد (اتمی، مجوز `0600`) و در نبودشان مقدار تصادفی می‌سازد |
-| `backpack/apply-link.sh` | `backpack link apply` را با `TUNNEL_LINK` اجرا می‌کند. کد خروج `4` («ساخته شد ولی هنوز وصل نشده») را موفقیت حساب می‌کند |
-| `backpack/conn-test.sh` | `backpack link apply` را با لینک تست اتصال `TEST_LINK` اجرا می‌کند (اول چک می‌کند واقعاً لینک تست باشد تا مقدار اشتباه پیام روشن بگیرد)، اول در لاگ می‌نویسد این میزبان چه چیزی می‌دهد (سوکت خام، `NET_ADMIN`، `/dev/net/tun`) و خروجی را با `[connection-test]` شروع می‌کند. بدون `TEST_LINK` فقط همین را می‌گوید |
-| `system/fake_systemctl.sh` | جایگزین `systemctl` برای کانتینر بدون systemd |
-| `system/fake_journalctl.sh` | جایگزین `journalctl`؛ لاگ‌ها را از `/var/log` می‌خواند تا صفحهٔ Logs پنل کار کند |
+| `Dockerfile` | سه مرحله: یک مرحلهٔ موقت Debian که یک glibc کوچک می‌دهد، یک مرحلهٔ Debian برای SlipGate (فقط `amd64`، ورژن ثابت با SHA256) که در `/opt/slipgate` کپی می‌شود، و ایمیج 3x-ui که `supervisor bash curl gawk xz` و `ip`، `tc`، `ss` و `ping` واقعی (iproute2 و iputils؛ ردیف‌های GRE، xDi و SNI در تست اتصال صدایشان می‌کنند) را نصب می‌کند، باینری BackPack (تأیید با `SHA256SUMS`) را دانلود می‌کند، هسته‌های کمکی BackPack را نصب می‌کند (از طریق `helpers.sh`؛ اگر یکی نباشد build خطا می‌دهد)، `rebecca-node` و Xray (ورژن ثابت، تأیید با `rebecca.sha256`) را دانلود می‌کند و اسکریپت‌ها را کپی می‌کند |
+| `helpers.sh` | هسته‌های کمکی BackPack (NaiveProxy، sing-box، Xray) را نصب و بررسی می‌کند: ریلیزهایی که BackPack ثابت کرده، با SHA256، در `/usr/local/lib/backpack/helpers/`. `install` و `verify` موقع build اجرا می‌شوند (خطا یعنی خطای build)؛ `verify` با هر شروع دوباره اجرا می‌شود و خط‌های `[helpers]` را چاپ می‌کند |
+| `entrypoint.sh` | `XRAY_PANEL` را می‌خواند و همان حالت را آماده می‌کند (3x-ui: دیتابیس و پورت `2053` که با هر شروع دوباره تنظیم می‌شود)، وضعیت هسته‌ها را گزارش می‌دهد (`helpers.sh verify`؛ کانتینر را هیچ‌وقت متوقف نمی‌کند)، `panel-config.sh` را اجرا می‌کند، بعد `exec supervisord` |
+| `supervisord.conf` | برنامه‌ها: `backpack-webui`، `backpack-monitor` و `tunnel-setup` و `connection-test` (هر دو یک‌بار مصرف)؛ فایل پنلِ انتخاب‌شده را هم می‌خواند |
+| `panel-sanaei.conf` / `panel-rebecca.conf` | برنامهٔ هر حالت: `x-ui`، یا `rebecca-node` |
+| `rebecca-node.py` | `REBECCA_NODE_BUNDLE` و `REBECCA_NODE_PORT` را بررسی می‌کند، بسته را در Volume ذخیره می‌کند (مجوز `0600`) و `rebecca-node` را اجرا می‌کند |
+| `rebecca-node-cli.sh` | به‌صورت دستور `rebecca-node` نصب می‌شود؛ دکمه‌های «Restart service» و «Update service» پنل، نود را مجبور به اجرای آن می‌کنند (نسخهٔ اصلی Docker یا systemd می‌خواهد). `restart`، `up`، `down`، `status` و `version` روی supervisord کار می‌کنند؛ `update` و بقیه می‌گویند که نود بخشی از ایمیج است |
+| `rebecca.sha256` | چک‌سام دانلودهای Xray |
+| `panel-config.sh` | از `PANEL_*` فایل `/etc/backpack/webui.json` را می‌نویسد (اتمی، مجوز `0600`) و در نبودشان مقدار تصادفی می‌سازد |
+| `apply-link.sh` | `backpack link apply` را با `TUNNEL_LINK` اجرا می‌کند. کد خروج `4` («ساخته شد ولی هنوز وصل نشده») را موفقیت حساب می‌کند |
+| `conn-test.sh` | `backpack link apply` را با لینک تست اتصال `TEST_LINK` اجرا می‌کند (اول چک می‌کند واقعاً لینک تست باشد تا مقدار اشتباه پیام روشن بگیرد)، اول در لاگ می‌نویسد این میزبان چه چیزی می‌دهد (سوکت خام، `NET_ADMIN`، `/dev/net/tun`) و خروجی را با `[connection-test]` شروع می‌کند. بدون `TEST_LINK` فقط همین را می‌گوید |
+| `fake_systemctl.sh` | جایگزین `systemctl` برای کانتینر بدون systemd |
+| `fake_journalctl.sh` | جایگزین `journalctl`؛ لاگ‌ها را از `/var/log` می‌خواند تا صفحهٔ Logs پنل کار کند |
 | `fly.toml` | تنظیمات Fly.io: یک ماشین، بدون توقف خودکار، Volume روی `/etc/x-ui`. Railway آن را نادیده می‌گیرد |
-| `deploy/fly-deploy.sh` | دیپلوی Fly.io با یک فرمان (app، Volume، secrets، دیپلوی، چک یک‌ماشین)؛ workflow یا خودت اجرایش می‌کنی |
-| `.github/workflows/fly-deploy.yml` | GitHub Action با نام *Deploy to Fly.io* که `deploy/fly-deploy.sh` را اجرا می‌کند |
-| `deploy/railway-deploy.sh` | دیپلوی Railway با یک فرمان (پروژه، سرویس، Volume، متغیرها، دامنه) |
-| `.github/workflows/railway-deploy.yml` | GitHub Action با نام *Deploy to Railway*؛ راهنما: [docs/RAILWAY_FA.md](docs/RAILWAY_FA.md) |
+| `fly-deploy.sh` | دیپلوی Fly.io با یک فرمان (app، Volume، secrets، دیپلوی، چک یک‌ماشین)؛ workflow یا خودت اجرایش می‌کنی |
+| `.github/workflows/fly-deploy.yml` | GitHub Action با نام *Deploy to Fly.io* که `fly-deploy.sh` را اجرا می‌کند |
+| `railway-deploy.sh` | دیپلوی Railway با یک فرمان (پروژه، سرویس، Volume، متغیرها، دامنه) |
+| `.github/workflows/railway-deploy.yml` | GitHub Action با نام *Deploy to Railway*؛ راهنما: [RAILWAY_FA.md](RAILWAY_FA.md) |
 | `.dockerignore` | مستندات و فایل‌های Fly را از ایمیج بیرون نگه می‌دارد |
-| `slipgate/start.sh` | محیط chroot و فایروال SlipGate را آماده می‌کند و `system/entrypoint.sh` آن را اجرا می‌کند |
+| `slipgate/start.sh` | محیط chroot و فایروال SlipGate را آماده می‌کند و `entrypoint.sh` آن را اجرا می‌کند |
 | `slipgate/entrypoint.sh` | کلیدها، رمز، تنظیمات و لینک‌ها را می‌سازد و همهٔ پروسه‌های SlipGate را اجرا می‌کند |
 | `slipgate/links.sh` | دستور `slipgate-links` |
 | `slipgate/panel-slipgate.conf` | برنامهٔ supervisord؛ فقط وقتی `SLIPGATE_DOMAIN` تنظیم است |
 | `slipgate/README.md` | راهنمای کامل SlipGate |
-| `goose/start.sh` | کلید GooseRelayVPN را یک بار می‌سازد، تنظیماتش را می‌نویسد و سرور را اجرا می‌کند |
-| `goose/info.sh` | دستور `goose-info`: کلید، آدرس و تنظیمات کلاینت |
-| `goose/panel-goose.conf` | برنامهٔ supervisord؛ فقط وقتی `GOOSE` روشن است |
 
 </details>
 

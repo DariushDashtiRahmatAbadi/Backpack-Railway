@@ -2,7 +2,7 @@ name: Deploy to Railway
 
 # Run it from the Actions tab: "Deploy to Railway" -> "Run workflow".
 # Set the secret RAILWAY_API_TOKEN first (Settings -> Secrets and variables -> Actions); the guide
-# docs/RAILWAY_FA.md explains every step. The work is done by deploy/railway-deploy.sh.
+# RAILWAY_FA.md explains every step. The work is done by railway-deploy.sh.
 
 on:
   workflow_dispatch:
@@ -39,27 +39,6 @@ on:
         type: choice
         default: default
         options: [default, "true", "false"]
-      goose:
-        description: "GooseRelayVPN: yes, no, or default (keep; variable GOOSE)"
-        type: choice
-        default: default
-        options: [default, "yes", "no"]
-      ctunnel_link:
-        description: "C-Tunnel link ctunnel://... (empty = secret CTUNNEL_LINK; off turns it off)"
-        type: string
-        required: false
-      ctunnel_test_link:
-        description: "C-Tunnel test link (empty = secret CTUNNEL_TEST_LINK)"
-        type: string
-        required: false
-      eztunnel_code:
-        description: "EZTunnel pairing code ezt1-... (empty = secret EZTUNNEL_CODE; off turns it off)"
-        type: string
-        required: false
-      bprw_link:
-        description: "Iran CLI link bprw://... (empty = secret BPRW_LINK; off turns it off)"
-        type: string
-        required: false
       tunnel_link:
         description: "Setup Link backpack://... (empty = secret TUNNEL_LINK)"
         type: string
@@ -123,13 +102,13 @@ jobs:
       # Values typed into the form are hidden in the logs before any step can print them.
       - name: Hide secret values
         run: |
-          jq -r '.inputs // {} | [.bprw_link, .ctunnel_link, .ctunnel_test_link, .eztunnel_code, .tunnel_link, .test_link, .panel_password, .rebecca_node_bundle, .rebecca_control_bootstrap] | .[] | select(. != null and . != "")' "$GITHUB_EVENT_PATH" |
+          jq -r '.inputs // {} | [.tunnel_link, .test_link, .panel_password, .rebecca_node_bundle, .rebecca_control_bootstrap] | .[] | select(. != null and . != "")' "$GITHUB_EVENT_PATH" |
           while IFS= read -r value; do
               echo "::add-mask::${value//'%'/%25}"
           done
 
       - name: Deploy
-        run: bash deploy/railway-deploy.sh
+        run: bash railway-deploy.sh
         env:
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT: ${{ inputs.project_name || vars.RAILWAY_PROJECT }}
@@ -139,16 +118,9 @@ jobs:
           DOMAIN_PORT: ${{ inputs.domain_port != 'default' && inputs.domain_port || vars.DOMAIN_PORT }}
           BACKPACK_WEBUI: ${{ inputs.backpack_webui != 'default' && inputs.backpack_webui || vars.BACKPACK_WEBUI }}
           BACKPACK_MONITOR: ${{ inputs.backpack_monitor != 'default' && inputs.backpack_monitor || vars.BACKPACK_MONITOR }}
-          GOOSE: ${{ inputs.goose != 'default' && inputs.goose || vars.GOOSE }}
-          CTUNNEL_LINK: ${{ inputs.ctunnel_link || secrets.CTUNNEL_LINK }}
-          CTUNNEL_TEST_LINK: ${{ inputs.ctunnel_test_link || secrets.CTUNNEL_TEST_LINK }}
-          EZTUNNEL_CODE: ${{ inputs.eztunnel_code || secrets.EZTUNNEL_CODE }}
-          BPRW_LINK: ${{ inputs.bprw_link || secrets.BPRW_LINK }}
           TUNNEL_LINK: ${{ inputs.tunnel_link || secrets.TUNNEL_LINK }}
           TEST_LINK: ${{ inputs.test_link || secrets.TEST_LINK }}
           PANEL_PASSWORD: ${{ inputs.panel_password || secrets.PANEL_PASSWORD }}
-          XUI_USERNAME: ${{ vars.XUI_USERNAME }}
-          XUI_PASSWORD: ${{ secrets.XUI_PASSWORD }}
           PANEL_PORT: ${{ inputs.panel_port || vars.PANEL_PORT }}
           REBECCA_NODE_PORT: ${{ inputs.rebecca_node_port || vars.REBECCA_NODE_PORT }}
           REBECCA_NODE_PUBLIC: ${{ inputs.rebecca_node_public != 'default' && inputs.rebecca_node_public || vars.REBECCA_NODE_PUBLIC }}

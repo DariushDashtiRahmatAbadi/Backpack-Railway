@@ -14,13 +14,9 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 | Platform | Status | Start here |
 |---|---|---|
 | **Railway** | Works out of the box | [Install in 5 steps](#install-in-5-steps) |
-| **Fly.io** | Works with the included GitHub Action or `deploy/fly-deploy.sh` | [Fly.io](#flyio) |
+| **Fly.io** | Works with the included GitHub Action or `fly-deploy.sh` | [Fly.io](#flyio) |
 | **Blitz.cloud** | Not allowed by its terms | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (optional) | Fly.io only | [SlipGate](#slipgate) |
-
-> **Lean builds:** optional parts (EZTunnel, C-Tunnel, DNS clients, SlipGate, Goose) are built only when their variable is set. Railway sees variables while building. A plain `fly deploy` does not: add `[build.args]` to `fly.toml` (e.g. `WITH_GOOSE = "yes"`) or use `deploy/fly-deploy.sh`. Both panels (3x-ui and the Rebecca node) are always built; 3x-ui is the default.
-
-> **3x-ui panel on Fly:** `https://<app>.fly.dev:2053/`. The password is `XUI_PASSWORD`; without it, a panel still on `admin/admin` gets a random one, printed in the logs (`[3x-ui] new login`).
 
 ## Contents
 
@@ -36,9 +32,6 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 - [Costs](#costs)
 - [Fly.io and Blitz.cloud](#flyio-and-blitzcloud)
 - [SlipGate](#slipgate)
-- [GooseRelayVPN](#goose)
-- [C-Tunnel](#ctunnel)
-- [EZTunnel](#eztunnel)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
 - [Technical details](#technical-details)
@@ -58,7 +51,6 @@ Four things run inside the container:
 | Xray panel or node | **3x-ui** (default; the panel for creating inbounds, port `2053`) or a **Rebecca node** (no panel), chosen with [`XRAY_PANEL`](#sanaei-panel-or-rebecca-node) |
 | BackPack web panel | Tunnel status and logs, port `7777`, served only under a secret path |
 | BackPack watchdog | Brings a tunnel back up if it drops |
-| GooseRelayVPN server | Optional, off by default: [`GOOSE=yes`](#goose), port `9443` |
 
 With [SlipGate](#slipgate) on (Fly.io only), its tunnels run next to these. They do not go through BackPack or the Iran server:
 
@@ -170,7 +162,7 @@ If the last line is this instead, it is not an error: the tunnel was built and k
 Now:
 
 - **BackPack panel:** open `https://<your-railway-domain>/<path>/` and sign in with `PANEL_PASSWORD`. The secret `<path>` is generated for you: look in the log for `[panel] web panel on port ... under /<path>/`. (The address without the path deliberately returns `404`.)
-- **3x-ui:** temporarily set the domain's Target Port to `2053` and open `https://<your-railway-domain>/`. The username is `admin`; the password is `XUI_PASSWORD`, or the one in the `[3x-ui] new login` log line. Create an **inbound whose port is exactly the one you put in the Iran server's Forwarded Ports** (`2002` in the example). The tunnel delivers traffic to `127.0.0.1:2002` inside the container, and if nothing listens there the log says `nothing is listening on 127.0.0.1:2002 on THIS server`.
+- **3x-ui:** temporarily set the domain's Target Port to `2053` and open `https://<your-railway-domain>/`. The first time, both username and password are `admin`; **change them immediately.** Create an **inbound whose port is exactly the one you put in the Iran server's Forwarded Ports** (`2002` in the example). The tunnel delivers traffic to `127.0.0.1:2002` inside the container, and if nothing listens there the log says `nothing is listening on 127.0.0.1:2002 on THIS server`.
 - **Clients:** in the user's client config, use the **Iran server's IP** and the **public port** (e.g. `443`), not the Railway address.
 
 ---
@@ -183,13 +175,13 @@ The **Deploy to Railway** workflow does steps 3–5 for you: it finds or creates
 2. In your fork, add the secrets `RAILWAY_API_TOKEN`, `TUNNEL_LINK`, `PANEL_PASSWORD` (and, if you use them, `TEST_LINK`, `REBECCA_NODE_BUNDLE`, `REBECCA_CONTROL_BOOTSTRAP`) under **Settings → Secrets and variables → Actions**.
 3. Run **Actions → Deploy to Railway → Run workflow**. Leave the boxes empty the first time. The end of the log shows the address; the panel path is in the Railway deploy logs.
 
-- Defaults: project `backpack-<your GitHub name>`, service `backpack`, domain port `7777`. `domain_port` = `2053` shows 3x-ui instead (login: `XUI_PASSWORD`, or the `[3x-ui] new login` log line).
+- Defaults: project `backpack-<your GitHub name>`, service `backpack`, domain port `7777`. `domain_port` = `2053` shows 3x-ui instead (change `admin` / `admin` at once).
 - An empty box keeps what the service already has. To remove a variable, delete it in Railway and delete the GitHub secret of the same name.
 - Already deployed by hand? Give the exact `project_name` and `service_name`, and disconnect the service's GitHub source, or every commit deploys twice.
 - `RAILWAY_AUTODEPLOY` = `true` (a repository variable) deploys on every push.
-- From your computer: `npm i -g @railway/cli`, export the same names, then `bash deploy/railway-deploy.sh`.
+- From your computer: `npm i -g @railway/cli`, export the same names, then `bash railway-deploy.sh`.
 
-Persian guide with every box explained: [docs/RAILWAY_FA.md](docs/RAILWAY_FA.md).
+Persian guide with every box explained: [RAILWAY_FA.md](RAILWAY_FA.md).
 
 ---
 
@@ -205,19 +197,14 @@ On Fly.io, after **Sync fork** run the *Deploy to Fly.io* workflow again (or set
 
 ## Variables
 
-Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `EZTUNNEL_CODE`, `TEST_LINK`, `PANEL_PASSWORD`, `XUI_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER`, `GOOSE` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `deploy/fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
+Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `TEST_LINK`, `PANEL_PASSWORD`, `XRAY_PANEL`, `REBECCA_NODE_BUNDLE`, `REBECCA_NODE_TO_MASTER` and `REBECCA_CONTROL_BOOTSTRAP` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), and `PANEL_PORT` must match the panel's port in `fly.toml` (the script sets it).
 
 | Variable | Required? | Default | Description |
 |---|---|---|---|
-| `TUNNEL_LINK` | To build the tunnel | empty | The full Setup Link `backpack://…` (the whole `sudo backpack link apply 'backpack://…'` line printed with it works too). Optional for a deploy: without it everything else still runs, and no tunnel is created. **It contains the tunnel's token; keep it secret.** |
+| `TUNNEL_LINK` | To build the tunnel | empty | The full Setup Link `backpack://…` (the whole `sudo backpack link apply 'backpack://…'` line printed with it works too). If empty, no tunnel is created. **It contains the tunnel's token; keep it secret.** |
 | `TEST_LINK` | No | empty | A Connection Test link `backpack://t.…` (or the whole `sudo backpack link apply 'backpack://t.…'` line). Runs BackPack's Connection Test when the container starts and prints the verdict in the log. See [Testing the connection](#testing-the-connection). Remove it when you are done |
-| `CTUNNEL_LINK` | No | empty | A `ctunnel://…` link of a Reverse layer-4 method: runs [C-Tunnel](#ctunnel) next to BackPack; `off` turns it off |
-| `CTUNNEL_TEST_LINK` | No | empty | A `ctunnel-test://…` link: runs [C-Tunnel's connection test](#ctunnel) |
-| `EZTUNNEL_CODE` | No | empty | The `ezt1-…` pairing code of a Reverse tunnel: runs [EZTunnel](#eztunnel) next to BackPack; `off` turns it off |
-| `GOOSE` | No | off | `yes` runs the [GooseRelayVPN](#goose) server on port `9443`; `no` removes it. On Fly.io, empty keeps what the app has |
 | `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
 | `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or the panel's port in `fly.toml`) must match |
-| `XUI_PASSWORD` | No | random | 3x-ui panel password (at least 8 characters; user `XUI_USERNAME`, default `admin`) |
 | `BACKPACK_WEBUI` | No | `true` | `false` does not start the BackPack web panel (about 25 MB of RAM; nothing listens on `PANEL_PORT`, so point the domain at `2053`). See [Costs](#costs) |
 | `BACKPACK_MONITOR` | No | `true` | `false` does not start BackPack's watchdog, alerts and Telegram bot (about 25 MB of RAM). supervisord still restarts a tunnel whose process exits. See [Costs](#costs) |
 | `XRAY_PANEL` | No | `sanaei` | What runs next to the tunnel: `sanaei` (the 3x-ui panel; `3x-ui` works too) or `rebecca` (only the Rebecca node; `rebecca-node` works too). Any other value stops the container with an error in the log |
@@ -246,9 +233,9 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_LINK`, `EZTUNNEL_CODE`
 
 For its HTTPS-based transports BackPack's Connection Test needs three helper programs: NaiveProxy and sing-box for **Naive / HTTP2**, and Xray for **XHTTP / TLS** and **REALITY / Vision**. Without them those rows are *Skipped*. This image installs them while it is built, so they are there at every start.
 
-- They are the releases BackPack itself pins, checked against their SHA256 and placed in `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/`, the only place BackPack looks. BackPack's own `install.sh` is not run here (it refuses NaiveProxy on Alpine); `backpack/helpers.sh` does the same step. NaiveProxy and sing-box are built for glibc, so the image also carries a small glibc runtime (about 3.6 MB).
+- They are the releases BackPack itself pins, checked against their SHA256 and placed in `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/`, the only place BackPack looks. BackPack's own `install.sh` is not run here (it refuses NaiveProxy on Alpine); `helpers.sh` does the same step. NaiveProxy and sing-box are built for glibc, so the image also carries a small glibc runtime (about 3.6 MB).
 - The **build fails** if a download fails, a checksum differs, or a helper is missing or does not run, so an image without its helpers is never deployed.
-- **To check a deployment:** the end of the build log and the start of the deploy log show `[helpers] OK naive …`, `OK sing-box …` and `OK xray …`. A `[helpers] WARNING … probably pins another version` means a newer BackPack expects other helper versions: update the pins at the top of `backpack/helpers.sh`.
+- **To check a deployment:** the end of the build log and the start of the deploy log show `[helpers] OK naive …`, `OK sing-box …` and `OK xray …`. A `[helpers] WARNING … probably pins another version` means a newer BackPack expects other helper versions: update the pins at the top of `helpers.sh`.
 
 ---
 
@@ -258,7 +245,7 @@ One variable picks what the container runs next to the tunnel. Change it and dep
 
 | `XRAY_PANEL` | What runs | Where you manage it |
 |---|---|---|
-| not set, or `sanaei` | The [3x-ui](https://github.com/MHSanaei/3x-ui) panel | This container, port `2053`. Password: `XUI_PASSWORD`, otherwise a random one in the log |
+| not set, or `sanaei` | The [3x-ui](https://github.com/MHSanaei/3x-ui) panel | This container, port `2053`. First sign-in is `admin` / `admin`; change it at once |
 | `rebecca` | Only [rebecca-node](https://github.com/rebeccapanel/rebecca-node). **No panel runs here** | Your own [Rebecca panel](https://github.com/rebeccapanel/Rebecca) on another server (for example in Iran), through the tunnel |
 
 - **Both keep their data in the same volume** (`/etc/x-ui`; the node uses the folder `rebecca-node` inside it). Switching back and forth deletes nothing, but 3x-ui's inbounds and users are not moved to your Rebecca panel.
@@ -318,7 +305,7 @@ On **Fly.io**: create a GitHub secret `REBECCA_NODE_BUNDLE` and set the variable
 
 ```bash
 export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
-bash deploy/fly-deploy.sh        # together with TUNNEL_LINK and PANEL_*, as in the Fly.io section
+bash fly-deploy.sh        # together with TUNNEL_LINK and PANEL_*, as in the Fly.io section
 ```
 
 **4. Deploy and check.** The log should show:
@@ -401,7 +388,7 @@ The panel does not let you change its listener's address, port or trust while a 
 - Per-user speed and IP limits, and non-Xray protocols (OpenVPN, WireGuard, …), are **not expected to work** inside the container: they need firewall rights and kernel features. These have not been tested.
 - The node's **Restart service** button in the panel works: the node runs the `rebecca-node` command of this container, which restarts the node program (a few seconds; the panel reconnects by itself). On a panel with nothing else going on, a second press can be ignored: the panel gives it the number of the one before and the node, which remembers the numbers it has seen, answers from memory without restarting. Make any other change in the panel first, or run `rebecca-node restart` in the container's shell. **Update service** changes nothing: the node is part of the image, and the log says so. To use another version, deploy again (see below). Do **not** use **Reboot host**; it expects a normal server.
 - The same command works in the container's shell: `rebecca-node status`, `restart`, `down`, `up`, `version`.
-- rebecca-node is always the **latest release** at build time (checked against its published `.sha256`; while the newest release has no files yet, the previous one is used); Xray is pinned to `v26.11.9`. To pin the node, set `REBECCA_NODE_VERSION` in the `Dockerfile`; to change Xray, edit the `Dockerfile` and `rebecca/rebecca.sha256`. A new node arrives only with a new deploy.
+- rebecca-node is always the **latest release** at build time (checked against its published `.sha256`); Xray is pinned to `v26.11.9`. To pin the node, set `REBECCA_NODE_VERSION` in the `Dockerfile`; to change Xray, edit the `Dockerfile` and `rebecca.sha256`. A new node arrives only with a new deploy.
 - If you once updated the Xray core **from the panel**, that copy is in the volume and is used instead of the image's (the log says so).
 
 ---
@@ -440,42 +427,6 @@ Without `NET_ADMIN` and `/dev/net/tun` the log shows `/dev/net/tun does not exis
 
 ---
 
-## Iran-side CLI (bprw)
-
-Test and build tunnels from the Iran server. The foreign server needs one variable: `BPRW_LINK`.
-
-On the Iran server (Python 3.8+ and openssl):
-
-```bash
-curl -fsSLo bprw https://raw.githubusercontent.com/DariushDashtiRahmatAbadi/Backpack-Railway/main/cli/bprw.py
-sudo python3 bprw install
-sudo bprw link                            # put the link in BPRW_LINK on the foreign server
-sudo bprw test                            # or: --only eztunnel,backpack/wsmux
-sudo bprw apply best --ports 443,8443=2053
-```
-
-`sudo bprw` alone opens a menu (arrows, space to mark tests, Enter, q to go back) with a tree-style tunnel builder (core → family → method). The public IP is detected automatically.
-
-`sudo bprw panel` starts a web panel and prints its address and password (port 7788, HTTPS with the server's own certificate): build, stop, restart, remove and read the log of tunnels, run selected tests, show the links and their QR codes. `sudo bprw qr` does the same in the terminal: the `BPRW_LINK`, the SOCKS5 links of running DNS proxies and, after a DNS test, SlipNet's `slipnet://` links.
-
-The panel's "foreign server variables" section (متغیرهای سرور خارج) turns a form into text to paste into Railway or Fly.io. The values stay in the browser: nothing is saved or sent.
-
-Every tunnel is its own process (`bprw-tunnel@NAME`), so several run at once; the `bprw` service holds the control channel and the panel. Without systemd run `sudo bprw daemon`.
-
-`sudo bprw install --cores backpack,ctunnel` (`backpack`, `eztunnel`, `ctunnel`, `dns`; also in the menu and the panel) limits the cores. An unused core is neither installed on the Iran server nor built into the foreign image, so deploys are faster. The choice travels in the link: after changing it, set the new `BPRW_LINK` and deploy again. The foreign server's BackPack is always built.
-
-- The link is a secret.
-- Open TCP 7788 (panel) and 8880, and TCP/UDP 8881 and 8901+ (one per tunnel) on the Iran server, plus the ports you forward.
-- Tests from the panel leave running tunnels alone; `bprw test` on the command line stops the `bprw` service until it ends.
-- Methods: 20 of BackPack, 5 of EZTunnel, 14 of C-Tunnel (reverse, layer 4), TCP forwarding only. Not included: BackPack Direct tunnels (Iran would have to reach the container directly, which Fly and Railway do not allow) and GooseRelay (needs your own Google Apps Script). `pck` (BackPack and C-Tunnel) has not been tested.
-
-**SlipGate and DNS tunnels** (13 methods: DNSTT, NoizDNS, VayDNS, Slipstream, Soar, NaiveProxy, MasterDnsVPN; NaiveProxy uses TCP 443 of the foreign server, not DNS) need the foreign server on Fly.io with `SLIPGATE_DOMAIN` (see SlipGate). Their clients and settings come over the same link.
-
-- `sudo bprw test --only dns`
-- `sudo bprw apply dns/vaydns-socks --listen 127.0.0.1:1080` gives a SOCKS5 proxy on the Iran server.
-- If the default DNS resolver does not work, set one in the "DNS resolvers" menu.
-- The Iran server needs `ssh`, and Ubuntu 22.04+ for Slipstream.
-
 ## Port forwarding
 
 On the Iran server, **Forwarded Ports** decides which public port goes to which port **inside the container**:
@@ -511,9 +462,9 @@ The Railway container's filesystem is rebuilt on every deploy:
 
 To keep them: right-click the project canvas in Railway → **Volume** (or press `Ctrl+K` and search for Volume), attach it to the service, and set the **Mount Path** to `/etc/x-ui`. Use this path in both modes (the Rebecca node keeps its files in `/etc/x-ui/rebecca-node`). Only that path is recommended; a Volume on `/etc/backpack` has not been tested.
 
-On **Fly.io** it is the same, and worse: the filesystem is also reset every time the machine restarts or is stopped, not only on deploys. The `fly.toml` in this repository mounts a Fly volume named `xui_data` on `/etc/x-ui`, and `deploy/fly-deploy.sh` creates it for you (in the region of the machine). Without that volume this data is lost at every restart (3x-ui starts as a new database, with a new password). The container warns about a missing volume in its log.
+On **Fly.io** it is the same, and worse: the filesystem is also reset every time the machine restarts or is stopped, not only on deploys. The `fly.toml` in this repository mounts a Fly volume named `xui_data` on `/etc/x-ui`, and `fly-deploy.sh` creates it for you (in the region of the machine). Without that volume this data is lost at every restart (3x-ui goes back to `admin` / `admin`). The container warns about a missing volume in its log.
 
-On every platform, `system/entrypoint.sh` sets the 3x-ui panel port back to `2053` at each start; the rest of what is in the volume (users, inbounds, admin password) is kept.
+On every platform, `entrypoint.sh` sets the 3x-ui panel port back to `2053` at each start; the rest of what is in the volume (users, inbounds, admin password) is kept.
 
 ---
 
@@ -549,7 +500,7 @@ Railway needs nothing special. On other platforms the tunnel can drop because th
 
 ### Fly.io
 
-Fly stops a machine that receives no incoming web traffic, and a first deploy creates **two machines** by default. Both break this project: the tunnel only dials out, so Fly sees an idle app; and two machines with one `TUNNEL_LINK` take the tunnel away from each other, each with its own empty panel database. The `fly.toml` in this repository turns both off (no auto-stop, one machine, 512 MB, a volume on `/etc/x-ui`), and `deploy/fly-deploy.sh` does the whole deployment for you.
+Fly stops a machine that receives no incoming web traffic, and a first deploy creates **two machines** by default. Both break this project: the tunnel only dials out, so Fly sees an idle app; and two machines with one `TUNNEL_LINK` take the tunnel away from each other, each with its own empty panel database. The `fly.toml` in this repository turns both off (no auto-stop, one machine, 512 MB, a volume on `/etc/x-ui`), and `fly-deploy.sh` does the whole deployment for you.
 
 #### Automatic: GitHub Actions (recommended)
 
@@ -566,7 +517,7 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
    | Secret | Value |
    |---|---|
    | `FLY_API_TOKEN` | the token from step 2 |
-   | `TUNNEL_LINK` | optional: your BackPack Setup Link (without it, no tunnel) |
+   | `TUNNEL_LINK` | your BackPack Setup Link |
    | `TEST_LINK` | optional: a Connection Test link, see [Testing the connection](#testing-the-connection) |
    | `PANEL_PASSWORD` | a strong password |
    | `REBECCA_NODE_BUNDLE` | Rebecca node only: the whole [node install bundle](#setting-up-the-rebecca-node) |
@@ -587,8 +538,6 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 | `backpack_webui` | BackPack web panel | on |
 | `backpack_monitor` | Watchdog | on |
 | `tunnel_link` | Setup Link | secret |
-| `ctunnel_link`, `ctunnel_test_link` | [C-Tunnel](#ctunnel) links | secrets |
-| `eztunnel_code` | [EZTunnel](#eztunnel) pairing code | secret |
 | `test_link` | Connection Test link | secret |
 | `panel_password` | BackPack panel password | secret |
 | `panel_port` | BackPack panel port | `7777` |
@@ -600,27 +549,14 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 | `slipgate` | `yes`, `no` or `default` | what the app has |
 | `slipgate_domain` | SlipGate domain | the earlier value |
 | `slipgate_password` | SlipGate password | secret, else generated |
-| `slipgate_options` | `user=` `disable=` `naive_domain=` `masterdns=` `masterdns_domain=` `masterdns_encryption=` | empty |
-| `goose` | [GooseRelayVPN](#goose): `yes`, `no` or `default` | what the app has |
+| `slipgate_options` | `user=` `disable=` `naive_domain=` | empty |
 
 - Secret values are masked in the log, but repository Secrets are safer. The Actions logs of a public fork are public.
 - Give `panel_port` and `rebecca_node_public` on every deploy (or set them as variables).
 - Values sent to the app stay there. An empty box does not remove them; use `fly secrets unset <NAME> -a <app>`.
-- `TUNNEL_LINK` is optional: without it a new app runs with no BackPack tunnel, and an existing app keeps the link it has.
+- The secret `TUNNEL_LINK` (or `TEST_LINK`) is needed on every deploy, even if you only change SlipGate.
 
 Optional **variables** (the *Variables* tab of the same page): `FLY_APP_NAME` (the app name; it must be unique on Fly.io), `FLY_REGION` (default `fra`; if the app already exists, the region of its machine is used, and a different value stops the script with an explanation, because a volume only works in its machine's region), `FLY_ORG` (default `personal`), `FLY_VM_MEMORY` (`512` by default; `256` is meant for a Rebecca node only, see [Costs](#costs)), `XRAY_PANEL` (`sanaei` or `rebecca`), and `FLY_AUTODEPLOY` = `true` to redeploy on every push. After **Sync fork**, run the workflow again (or use `FLY_AUTODEPLOY`).
-
-#### CDN (Cloudflare) ports
-
-On Fly.io the ports Cloudflare proxies are **always open** (there is no variable), each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
-
-- In 3x-ui mode `2053` is the panel itself (Fly does its HTTPS). In Rebecca mode `deploy/fly-deploy.sh` and the workflow pass it through when `XRAY_PANEL=rebecca` is given.
-- A port answers only once something listens on it: create the inbound in the panel first.
-- 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
-- With SlipGate on, `80` and `443` belong to SlipGate and `8443` to the BackPack panel.
-- In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
-- Direct (no CDN) IPv4 access to these ports needs a paid dedicated IPv4.
-- Not possible on Railway.
 
 #### From your computer
 
@@ -629,7 +565,7 @@ export TUNNEL_LINK='backpack://...' PANEL_PASSWORD='choose-a-strong-password'
 export FLY_APP_NAME=my-unique-app-name      # lowercase letters, digits, dashes
 # for a Rebecca node:  export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
 fly auth login
-bash deploy/fly-deploy.sh
+bash fly-deploy.sh
 ```
 
 Running it again just redeploys.
@@ -637,9 +573,8 @@ Running it again just redeploys.
 #### Afterwards
 
 - The public address `https://<app>.fly.dev:7777/<path>/` shows the BackPack panel.
-- **Public IP:** a plain deploy (`fly deploy`, or deploying from GitHub in the Fly dashboard) gets no IP for this project, because it has ports besides 80 and 443. In the dashboard → app → Overview assign **Shared IPv4** and **Dedicated IPv6** (both free). The workflow and `deploy/fly-deploy.sh` do it themselves. Without an IP the log shows a `[fly] WARNING` line.
-- The 3x-ui panel is at `https://<app>.fly.dev:2053/`. The password is `XUI_PASSWORD`, otherwise the `[3x-ui] new login` line of `fly logs`.
-- Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the ports. Do not merge that branch; use the workflow or `deploy/fly-deploy.sh`.
+- The 3x-ui panel is not public. Run `fly proxy 2053:2053 -a <app>`, open `http://localhost:2053/` and change the first-login `admin` / `admin` at once.
+- Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the ports. Do not merge that branch; use the workflow or `fly-deploy.sh`.
 - The script checks the machine count for you. If you ever see two machines in `fly machine list`, run `fly scale count 1`.
 - If you already have an app with two machines and no volume, the cleanest fix is `fly apps destroy <app>` and then running the workflow again. Nothing is lost that a redeploy would not have wiped anyway.
 
@@ -665,50 +600,20 @@ fly machine list                                     # must show exactly ONE mac
 
 ---
 
-<a id="goose"></a>
-
-## GooseRelayVPN (optional)
-
-[GooseRelayVPN](https://github.com/kianmhz/GooseRelayVPN) is a connection of its own, separate from BackPack: client (SOCKS5) → Google (Apps Script) → this server → Internet.
-
-**Turn it on:** set the variable `GOOSE=yes` (in GitHub Actions, the `goose` box = `yes`). The key is generated and kept on the volume.
-
-1. Read the `[goose]` lines in the logs: the key, the server address and `client_config.json`.
-2. Copy [Code.gs](https://github.com/kianmhz/GooseRelayVPN/blob/v1.7.1/apps_script/Code.gs), put the address from the `[goose]` log line in `RELAY_URLS`, paste it into [script.google.com](https://script.google.com), then **Deploy → New deployment → Web app**, Execute as: Me, access: Anyone.
-3. Put the Deployment ID in the client's `script_keys` and run the [client](https://github.com/kianmhz/GooseRelayVPN/releases). Proxy: `127.0.0.1:1080`.
-
-- **Fly.io:** the address is `https://<app>.fly.dev:9443/tunnel`.
-- **Railway:** needs a TCP Proxy on port `9443` (the workflow creates it). If you add it by hand, redeploy. If the Rebecca node already uses the TCP Proxy, you may not get a second one.
-- Limits: about 20,000 requests a day per Google account, TCP only. Do not use your main Google account.
-- Whoever has the key can also reach this server's local services: keep it private and change the Sanaei panel's default password.
-
-<a id="ctunnel"></a>
-
-## C-Tunnel (optional)
-
-[C-Tunnel](https://github.com/CIAUB/C-Tunnel) (AGPL-3.0) runs next to BackPack as a second tunnel to your Iran server. Set `CTUNNEL_LINK` (in GitHub Actions, the secret or the `ctunnel_link` box); `off` turns it off.
-
-1. On the Iran server, create a tunnel in C-Tunnel with a **Reverse layer-4** method (`tcp`, `tcpmux`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `atlas`, `helios`, …). The Kharej IP it asks for is not checked for a single-path tunnel (the token authenticates), so the app's address may change; do not use multi-IP (multipath).
-2. Forward ports to the ports of your inbounds here, using different Iran ports than BackPack does.
-3. Put the `ctunnel://…` link it prints in `CTUNNEL_LINK` and deploy. The `[ctunnel]` lines of the log show the result.
-
-Other methods (Direct mode, or anything that needs a network interface) are refused: a container cannot run them. To measure first, put the link of `ctunnel conntest-server` in `CTUNNEL_TEST_LINK` and read the `[ctunnel-test]` lines; remove it afterwards. Both links carry secrets: keep them in variables or secrets.
-
-<a id="eztunnel"></a>
-
-## EZTunnel (optional)
-
-[EZTunnel](https://github.com/B3hnamR/EZTunnel) (AGPL-3.0) runs next to BackPack as another tunnel to your Iran server. Set `EZTUNNEL_CODE` (in GitHub Actions, the secret or the `eztunnel_code` box); `off` turns it off.
-
-1. Install EZTunnel **v0.18.0** (the version built here) on the Iran server and create a **Reverse** tunnel. Raw and TUN transports do not work (they need network privileges a container does not have).
-2. Forward ports to the ports of your inbounds here (targets on `127.0.0.1`), using different Iran ports than the other tunnels.
-3. Put the `ezt1-…` pairing code it shows in `EZTUNNEL_CODE` and deploy. The `[eztunnel]` lines of the log show the result.
-
-The container dials the Iran server, so it needs no public port here. The code holds the tunnel key: keep it in secrets and never share it.
-
 <a id="slipgate"></a>
 
-## SlipGate (ten tunnels and MasterDnsVPN, same app)
+#### CDN (Cloudflare) ports
+
+On Fly.io the ports Cloudflare proxies are **always open** (there is no variable), each to the same port in the container, for your Xray inbounds (3x-ui or Rebecca): plain `80 8080 8880 2052 2082 2086 2095`, TLS `443 2053 2083 2087 2096 8443`.
+
+- `2053` is not open in 3x-ui mode (the panel itself is there). In Rebecca mode `fly-deploy.sh` and the workflow open it when `XRAY_PANEL=rebecca` is given.
+- 3x-ui's subscription server uses `2096` by default; change it before adding an inbound there.
+- With SlipGate on, `80` and `443` belong to SlipGate and `8443` to the BackPack panel.
+- In Cloudflare add a proxied `AAAA` record with the app's IPv6 (`fly ips list -a <app>`). For TLS ports use SSL/TLS mode `Full` and give the inbound a certificate.
+- Direct (no CDN) IPv4 access to these ports needs a paid dedicated IPv4.
+- Not possible on Railway.
+
+## SlipGate (ten tunnels, same app)
 
 [SlipGate](https://github.com/anonvector/slipgate) runs in the **same Fly.io app and machine** as this project, with completely separate connections: it does not go through the BackPack tunnel or the Iran server. Users connect with the **SlipNet** app.
 
@@ -719,9 +624,6 @@ The container dials the Iran server, so it needs no public port here. The code h
 | `vaydns-socks` / `vaydns-ssh` | `v.` / `vs.` | DNS |
 | `soar-direct` / `soar-ssh` | `r.` / `rs.` | DNS |
 | `naive-socks` / `naive-ssh` | the domain itself | HTTPS on 443 |
-| MasterDnsVPN | `m.` | DNS |
-
-[MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN) (MIT) is part of SlipGate here, behind the same DNS router, and has its own client (not SlipNet). `MASTERDNS=no` turns it off. Get its client file (it holds the key) with `fly ssh console -a <app> -C masterdns-info`, save it as `client_config.toml`, and put your resolvers in `client_resolvers.txt` next to it; it opens a SOCKS proxy on `127.0.0.1:18000`.
 
 ### Requirements
 
@@ -739,7 +641,7 @@ The container dials the Iran server, so it needs no public port here. The code h
 |---|---|---|
 | `A` | `ns` | the dedicated IPv4 |
 | `A` | `@` | the dedicated IPv4 |
-| `NS` | `t`, `ts`, `s`, `ss`, `v`, `vs`, `r`, `rs`, `m` (one record each) | `ns.mydomain.com` |
+| `NS` | `t`, `ts`, `s`, `ss`, `v`, `vs`, `r`, `rs` (one record each) | `ns.mydomain.com` |
 
 On Cloudflare the `A` records must be **DNS only**.
 
@@ -752,22 +654,11 @@ fly ssh console -a <app> -C slipgate-links     # all links at once
 
 Import the `slipnet://` links into SlipNet. **They contain the password.**
 
-### MasterDnsVPN settings
-
-| Variable | Default | Description |
-|---|---|---|
-| `MASTERDNS` | `yes` | `no` turns it off |
-| `MASTERDNS_DOMAIN` | `m.<domain>` | Its subdomain |
-| `MASTERDNS_ENCRYPTION` | `2` | 2 ChaCha20; 3, 4, 5 AES-GCM |
-| `MASTERDNS_CONFIG` | none | Your whole `server_config.toml`, or only the `KEY = value` lines to change; `none` goes back to the defaults |
-
-Set them as Actions variables (`MASTERDNS_CONFIG` may be a secret), or for the first three use the `slipgate_options` box (`masterdns=no masterdns_encryption=5`). DNS answer sizes are fixed (dnstt and vaydns 512 bytes, MasterDnsVPN download 220).
-
 ### What changes
 
 - The BackPack panel moves to `https://<app>.fly.dev:8443/<path>/` (443 goes to NaiveProxy).
 - Memory becomes 1024 MB (unless you give `memory`) and a dedicated IPv4 is allocated.
-- Inbounds must not use the internal ports `8444`, `8081`, `51080`, `5310`–`5317` or `5320`.
+- Inbounds must not use the internal ports `8444`, `8081`, `51080` or `5310`–`5317`.
 
 ### Turning it off
 
@@ -783,7 +674,7 @@ fly ips release <dedicated-IPv4> -a <app>
 
 - `soar-direct` has no password: anyone with its domain and public key can use it (ports 53, 80, 443 only). Use `disable=soar-direct` if you do not need it.
 - SlipGate users cannot reach the panels or other local services of the machine. If the firewall cannot be set up, SlipGate does not start.
-- Private networks, the Fly organization's included, are blocked for tunnel users too.
+- The Fly organization's private network is not blocked, so give links only to people you trust.
 
 Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 
@@ -791,7 +682,7 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 
 ## Security
 
-- **3x-ui: set `XUI_PASSWORD`** (without it a random password is printed in the logs, so change it in the panel). The panel is public and gets scanned. You can also change the panel's Web Base Path in 3x-ui's settings.
+- **3x-ui: change the password right away** (first boot is `admin` / `admin`). The Railway domain is public and gets scanned (on Fly.io only if you published the panel). You can also change the panel's Web Base Path in 3x-ui's settings.
 - **Keep `REBECCA_NODE_BUNDLE` secret too** (only in Variables or secrets). It holds the node's private key. If it leaks, generate a new certificate for the node in the panel.
 - **`slipnet://` links contain the password** and appear in `fly logs`; do not post the log publicly. If one leaks, set a new `SLIPGATE_PASSWORD` and deploy.
 - **Keep `TUNNEL_LINK` (and `TEST_LINK`) only in Railway Variables or in Fly / GitHub secrets** — not in your fork, a chat, an issue or a log. Anyone who has it can connect to your Iran server in your place. If it leaks, change the token on the Iran server and get a new link.
@@ -833,7 +724,7 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 | Rebecca: users' links show `{SERVER_IP}` or a wrong address | In your panel, set **Address** and **Port** of the host ([step 5](#setting-up-the-rebecca-node)) |
 | `Creating new database with admin/admin` in the log after a restart | The 3x-ui database was not on a persistent volume (see [Persistence](#persistence)) |
 | `securecookie: the value is not valid` in the 3x-ui log, and you keep getting logged out | The browser holds a login cookie signed by an older 3x-ui database. It happens when the database was lost or two machines are running (Fly.io): make sure there is exactly one machine and the `xui_data` volume, then clear the site's cookies and sign in again |
-| `autostopping machine … excess capacity` in `fly logs` | Fly stopped an idle machine: the app was not deployed with this repository's `fly.toml` (`auto_stop_machines` must be `"off"`). Redeploy with the workflow or `deploy/fly-deploy.sh` |
+| `autostopping machine … excess capacity` in `fly logs` | Fly stopped an idle machine: the app was not deployed with this repository's `fly.toml` (`auto_stop_machines` must be `"off"`). Redeploy with the workflow or `fly-deploy.sh` |
 | `needs volumes with name 'xui_data'` when deploying | There is no `xui_data` volume in the machine's region: `fly volumes create xui_data --region <region shown by fly machine list> --size 1 -a <app>` |
 | Fly.io shows two machines | `fly scale count 1 -a <app>` (the script does this itself) |
 | The tunnel keeps dropping and reconnecting | Only one container may use a given `TUNNEL_LINK`; a second one takes the connection from the first. Railway: Replicas = 1; Fly.io: one machine; stop any old deployment still running elsewhere |
@@ -854,33 +745,30 @@ Full guide (Persian): [`slipgate/README.md`](slipgate/README.md)
 
 | File | Role |
 |---|---|
-| `Dockerfile` | Three stages: a throw-away Debian stage that supplies a small glibc runtime, a Debian stage for SlipGate (`amd64` only, pinned, SHA256-checked) copied to `/opt/slipgate`, then the 3x-ui image, which installs `supervisor bash curl gawk xz` and the real `ip`, `tc`, `ss` and `ping` (iproute2, iputils: the Connection Test's GRE, xDi and SNI rows call them), downloads the BackPack binary (verified with `SHA256SUMS`), installs BackPack's helpers (through `backpack/helpers.sh`; the build fails if one is missing), downloads `rebecca-node` and Xray (pinned, verified with `rebecca/rebecca.sha256`), and copies the scripts |
-| `backpack/helpers.sh` | Installs and checks BackPack's helpers (NaiveProxy, sing-box, Xray): the releases BackPack pins, SHA256-checked, into `/usr/local/lib/backpack/helpers/`. `install` and `verify` run during the build (a failure fails the build); `verify` runs again at every start and prints the `[helpers]` lines |
-| `system/entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), reports the helpers (`backpack/helpers.sh verify`, never stops the container), runs `backpack/panel-config.sh`, then `exec supervisord` |
-| `system/supervisord.conf` | Programs: `backpack-webui`, `backpack-monitor`, and `tunnel-setup` and `connection-test` (both one-shot); it includes the chosen panel's file |
-| `sanaei/panel-sanaei.conf` / `rebecca/panel-rebecca.conf` | The program of each mode: `x-ui`, or `rebecca-node` |
-| `rebecca/rebecca-node.py` | Checks `REBECCA_NODE_BUNDLE` and `REBECCA_NODE_PORT`, saves the bundle in the volume (mode `0600`) and runs `rebecca-node` |
-| `rebecca/rebecca-node-cli.sh` | Installed as the command `rebecca-node`, which the panel's "Restart service" and "Update service" buttons make the node run (the real one needs Docker or systemd). `restart`, `up`, `down`, `status`, `version` act on supervisord; `update` and the others say that the node is part of the image |
-| `rebecca/rebecca.sha256` | Checksums of the Xray downloads |
-| `backpack/panel-config.sh` | Writes `/etc/backpack/webui.json` from `PANEL_*` (atomically, mode `0600`) and generates random values when they are missing |
-| `backpack/apply-link.sh` | Runs `backpack link apply` with `TUNNEL_LINK`. Exit code `4` ("created but not connected yet") counts as success |
-| `backpack/conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message), first logging what this host grants (raw sockets, `NET_ADMIN`, `/dev/net/tun`), and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
-| `system/fake_systemctl.sh` | Stand-in for `systemctl` in a container without systemd |
-| `system/fake_journalctl.sh` | Stand-in for `journalctl`; reads logs from `/var/log` so the panel's Logs page works |
+| `Dockerfile` | Three stages: a throw-away Debian stage that supplies a small glibc runtime, a Debian stage for SlipGate (`amd64` only, pinned, SHA256-checked) copied to `/opt/slipgate`, then the 3x-ui image, which installs `supervisor bash curl gawk xz` and the real `ip`, `tc`, `ss` and `ping` (iproute2, iputils: the Connection Test's GRE, xDi and SNI rows call them), downloads the BackPack binary (verified with `SHA256SUMS`), installs BackPack's helpers (through `helpers.sh`; the build fails if one is missing), downloads `rebecca-node` and Xray (pinned, verified with `rebecca.sha256`), and copies the scripts |
+| `helpers.sh` | Installs and checks BackPack's helpers (NaiveProxy, sing-box, Xray): the releases BackPack pins, SHA256-checked, into `/usr/local/lib/backpack/helpers/`. `install` and `verify` run during the build (a failure fails the build); `verify` runs again at every start and prints the `[helpers]` lines |
+| `entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), reports the helpers (`helpers.sh verify`, never stops the container), runs `panel-config.sh`, then `exec supervisord` |
+| `supervisord.conf` | Programs: `backpack-webui`, `backpack-monitor`, and `tunnel-setup` and `connection-test` (both one-shot); it includes the chosen panel's file |
+| `panel-sanaei.conf` / `panel-rebecca.conf` | The program of each mode: `x-ui`, or `rebecca-node` |
+| `rebecca-node.py` | Checks `REBECCA_NODE_BUNDLE` and `REBECCA_NODE_PORT`, saves the bundle in the volume (mode `0600`) and runs `rebecca-node` |
+| `rebecca-node-cli.sh` | Installed as the command `rebecca-node`, which the panel's "Restart service" and "Update service" buttons make the node run (the real one needs Docker or systemd). `restart`, `up`, `down`, `status`, `version` act on supervisord; `update` and the others say that the node is part of the image |
+| `rebecca.sha256` | Checksums of the Xray downloads |
+| `panel-config.sh` | Writes `/etc/backpack/webui.json` from `PANEL_*` (atomically, mode `0600`) and generates random values when they are missing |
+| `apply-link.sh` | Runs `backpack link apply` with `TUNNEL_LINK`. Exit code `4` ("created but not connected yet") counts as success |
+| `conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message), first logging what this host grants (raw sockets, `NET_ADMIN`, `/dev/net/tun`), and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
+| `fake_systemctl.sh` | Stand-in for `systemctl` in a container without systemd |
+| `fake_journalctl.sh` | Stand-in for `journalctl`; reads logs from `/var/log` so the panel's Logs page works |
 | `fly.toml` | Fly.io settings: one machine, no auto-stop, a volume on `/etc/x-ui`. Railway ignores it |
-| `deploy/fly-deploy.sh` | One-command Fly.io deployment (app, volume, secrets, deploy, one-machine check); run by the workflow or by hand |
-| `.github/workflows/fly-deploy.yml` | The *Deploy to Fly.io* GitHub Action; it runs `deploy/fly-deploy.sh` |
-| `deploy/railway-deploy.sh` | One-command Railway deployment (project, service, volume, variables, domain) |
-| `.github/workflows/railway-deploy.yml` | The *Deploy to Railway* GitHub Action; see [docs/RAILWAY_FA.md](docs/RAILWAY_FA.md) |
+| `fly-deploy.sh` | One-command Fly.io deployment (app, volume, secrets, deploy, one-machine check); run by the workflow or by hand |
+| `.github/workflows/fly-deploy.yml` | The *Deploy to Fly.io* GitHub Action; it runs `fly-deploy.sh` |
+| `railway-deploy.sh` | One-command Railway deployment (project, service, volume, variables, domain) |
+| `.github/workflows/railway-deploy.yml` | The *Deploy to Railway* GitHub Action; see [RAILWAY_FA.md](RAILWAY_FA.md) |
 | `.dockerignore` | Keeps the docs and the Fly files out of the image |
-| `slipgate/start.sh` | Prepares SlipGate's chroot and firewall, then runs its `system/entrypoint.sh` |
+| `slipgate/start.sh` | Prepares SlipGate's chroot and firewall, then runs its `entrypoint.sh` |
 | `slipgate/entrypoint.sh` | Makes the keys, password, configuration and links, and runs every SlipGate process |
 | `slipgate/links.sh` | The `slipgate-links` command |
 | `slipgate/panel-slipgate.conf` | The supervisord program; only when `SLIPGATE_DOMAIN` is set |
 | `slipgate/README.md` | The full SlipGate guide |
-| `goose/start.sh` | Makes the GooseRelayVPN key once, writes its configuration and runs the server |
-| `goose/info.sh` | The `goose-info` command: the key, the address and the client settings |
-| `goose/panel-goose.conf` | The supervisord program; only when `GOOSE` is on |
 
 </details>
 

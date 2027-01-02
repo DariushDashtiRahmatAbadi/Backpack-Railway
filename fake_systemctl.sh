@@ -98,21 +98,9 @@ is_static() { grep -q "^\[program:$1\]" "$MAIN_CONF" 2>/dev/null; }
 # Returns 0 if the program changed or is new, 1 if it was already up to date, 2 if no unit file.
 write_conf() {
     local name=$1 unit="$UNIT_DIR/$1.service" conf="$CONF_DIR/$1.conf" exec_start work_dir tmp
-    local out="" err=""
-    case $name in
-        ctunnel-engine@*)
-            # C-Tunnel's template unit: there is no unit file per tunnel, only its env file.
-            local env="/etc/ctunnel/tunnels/${name#*@}.env"
-            [ -f "$env" ] || return 2
-            exec_start="/usr/local/bin/ctunnel-engine -config $env"
-            work_dir=""
-            # its log is the container's log: there may be no console to read a file with
-            out=/dev/stdout err=/dev/stderr ;;
-        *)
-            [ -f "$unit" ] || return 2
-            exec_start=$(sed -n 's/^ExecStart=\(.*\)/\1/p' "$unit" | head -n 1 | xargs)
-            work_dir=$(sed -n 's/^WorkingDirectory=\(.*\)/\1/p' "$unit" | head -n 1 | xargs) ;;
-    esac
+    [ -f "$unit" ] || return 2
+    exec_start=$(sed -n 's/^ExecStart=\(.*\)/\1/p' "$unit" | head -n 1 | xargs)
+    work_dir=$(sed -n 's/^WorkingDirectory=\(.*\)/\1/p' "$unit" | head -n 1 | xargs)
     mkdir -p "$CONF_DIR"
     tmp=$(mktemp)
     {
@@ -125,16 +113,12 @@ write_conf() {
         # fails to start 3 times in a row, and a tunnel whose server is briefly unreachable
         # would stay down for good.
         echo "startretries=1000000"
-        if [ -n "$out" ]; then
-            printf 'stdout_logfile=%s\nstdout_logfile_maxbytes=0\nstderr_logfile=%s\nstderr_logfile_maxbytes=0\n' "$out" "$err"
-        else
-            echo "stdout_logfile=/var/log/$name.log"
-            echo "stdout_logfile_maxbytes=1MB"
-            echo "stdout_logfile_backups=0"
-            echo "stderr_logfile=/var/log/$name.err.log"
-            echo "stderr_logfile_maxbytes=1MB"
-            echo "stderr_logfile_backups=0"
-        fi
+        echo "stdout_logfile=/var/log/$name.log"
+        echo "stdout_logfile_maxbytes=1MB"
+        echo "stdout_logfile_backups=0"
+        echo "stderr_logfile=/var/log/$name.err.log"
+        echo "stderr_logfile_maxbytes=1MB"
+        echo "stderr_logfile_backups=0"
     } > "$tmp"
     if cmp -s "$tmp" "$conf"; then rm -f "$tmp"; return 1; fi
     mv "$tmp" "$conf"
@@ -173,24 +157,6 @@ forget_unit() {
     rm -f "$CONF_DIR/$1.conf"
     sup reread; sup update
 }
-
-# C-Tunnel: only what needs no network interface can run in this container.
-for n in "${NAMES[@]}"; do
-    case "$COMMAND:$n" in
-        enable:ctunnel@*|start:ctunnel@*|restart:ctunnel@*)
-            echo "this method needs a network interface; only Reverse layer-4 methods work here" >&2; exit 1 ;;
-        enable:ctunnel-engine@*|start:ctunnel-engine@*|restart:ctunnel-engine@*)
-            env="/etc/ctunnel/tunnels/${n#*@}.env"
-            val() { sed -n "s/^$1=//p" "$env" 2>/dev/null | head -n 1 | tr -d "\"'"; }
-            case "$(val KIND)" in
-                tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp|quic-datagram|atlas|helios|faketcp) ok=1 ;;
-                *) ok=0 ;;
-            esac
-            if [ "$ok" != 1 ] || [ "$(val REVERSE)" != 1 ] || [ "$(val DIRECT_L4)" = 1 ]; then
-                echo "method '$(val KIND)' is not a Reverse layer-4 method; only those work here" >&2; exit 1
-            fi ;;
-    esac
-done
 
 log "systemctl ${ORIG[*]}"
 for n in "${NAMES[@]}"; do

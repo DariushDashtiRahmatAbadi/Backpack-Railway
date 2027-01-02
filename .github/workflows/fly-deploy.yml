@@ -2,7 +2,7 @@ name: Deploy to Fly.io
 
 # Run it from the Actions tab: "Deploy to Fly.io" -> "Run workflow".
 # Set the repository secrets first (Settings -> Secrets and variables -> Actions); the README
-# section "Fly.io" lists them. The work is done by deploy/fly-deploy.sh.
+# section "Fly.io" lists them. The work is done by fly-deploy.sh.
 
 on:
   workflow_dispatch:
@@ -47,27 +47,6 @@ on:
         type: choice
         default: default
         options: [default, "true", "false"]
-      goose:
-        description: "GooseRelayVPN: yes, no, or default (keep; variable GOOSE)"
-        type: choice
-        default: default
-        options: [default, "yes", "no"]
-      ctunnel_link:
-        description: "C-Tunnel link ctunnel://... (empty = secret CTUNNEL_LINK; off turns it off)"
-        type: string
-        required: false
-      ctunnel_test_link:
-        description: "C-Tunnel test link (empty = secret CTUNNEL_TEST_LINK)"
-        type: string
-        required: false
-      eztunnel_code:
-        description: "EZTunnel pairing code ezt1-... (empty = secret EZTUNNEL_CODE; off turns it off)"
-        type: string
-        required: false
-      bprw_link:
-        description: "Iran CLI link bprw://... (empty = secret BPRW_LINK; off turns it off)"
-        type: string
-        required: false
       tunnel_link:
         description: "Setup Link backpack://... (empty = secret TUNNEL_LINK)"
         type: string
@@ -111,7 +90,7 @@ on:
         type: string
         required: false
       slipgate_options:
-        description: "SlipGate extras, space separated: user=ali disable=soar-direct,naive naive_domain=n.x.com masterdns=no masterdns_domain= masterdns_encryption=5"
+        description: "SlipGate extras, space separated: user=ali disable=soar-direct,naive naive_domain=n.x.com"
         type: string
         required: false
   push:
@@ -138,7 +117,7 @@ jobs:
       # Values typed into the form are hidden in the logs before any step can print them.
       - name: Hide secret values
         run: |
-          jq -r '.inputs // {} | [.bprw_link, .ctunnel_link, .ctunnel_test_link, .eztunnel_code, .tunnel_link, .test_link, .panel_password, .rebecca_node_bundle, .rebecca_control_bootstrap, .slipgate_password] | .[] | select(. != null and . != "")' "$GITHUB_EVENT_PATH" |
+          jq -r '.inputs // {} | [.tunnel_link, .test_link, .panel_password, .rebecca_node_bundle, .rebecca_control_bootstrap, .slipgate_password] | .[] | select(. != null and . != "")' "$GITHUB_EVENT_PATH" |
           while IFS= read -r value; do
               echo "::add-mask::${value//'%'/%25}"
           done
@@ -156,18 +135,14 @@ jobs:
                   user) echo "OPT_USER=$value" ;;
                   disable) echo "OPT_DISABLE=$value" ;;
                   naive_domain) echo "OPT_NAIVE_DOMAIN=$value" ;;
-                  masterdns) echo "OPT_MASTERDNS=$value" ;;
-                  masterdns_domain) echo "OPT_MASTERDNS_DOMAIN=$value" ;;
-                  masterdns_encryption) echo "OPT_MASTERDNS_ENCRYPTION=$value" ;;
-                  *) echo "Unknown option: ${item%%=*} (use user, disable, naive_domain, masterdns, masterdns_domain, masterdns_encryption)" >&2; exit 1 ;;
+                  *) echo "Unknown option: ${item%%=*} (use user, disable, naive_domain)" >&2; exit 1 ;;
               esac >> "$GITHUB_ENV"
           done
 
       - name: Deploy
         run: |
           export SLIPGATE_USER="${OPT_USER:-$SLIPGATE_USER}" SLIPGATE_DISABLE="${OPT_DISABLE:-$SLIPGATE_DISABLE}" SLIPGATE_NAIVE_DOMAIN="${OPT_NAIVE_DOMAIN:-$SLIPGATE_NAIVE_DOMAIN}"
-          export MASTERDNS="${OPT_MASTERDNS:-$MASTERDNS}" MASTERDNS_DOMAIN="${OPT_MASTERDNS_DOMAIN:-$MASTERDNS_DOMAIN}" MASTERDNS_ENCRYPTION="${OPT_MASTERDNS_ENCRYPTION:-$MASTERDNS_ENCRYPTION}"
-          bash deploy/fly-deploy.sh
+          bash fly-deploy.sh
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           PANEL_PORT: ${{ inputs.panel_port || vars.PANEL_PORT }}
@@ -176,16 +151,9 @@ jobs:
           FLY_REGION: ${{ inputs.region || vars.FLY_REGION }}
           FLY_ORG: ${{ inputs.org || vars.FLY_ORG }}
           FLY_VM_MEMORY: ${{ inputs.memory || vars.FLY_VM_MEMORY }}
-          GOOSE: ${{ inputs.goose != 'default' && inputs.goose || vars.GOOSE }}
-          CTUNNEL_LINK: ${{ inputs.ctunnel_link || secrets.CTUNNEL_LINK }}
-          CTUNNEL_TEST_LINK: ${{ inputs.ctunnel_test_link || secrets.CTUNNEL_TEST_LINK }}
-          EZTUNNEL_CODE: ${{ inputs.eztunnel_code || secrets.EZTUNNEL_CODE }}
-          BPRW_LINK: ${{ inputs.bprw_link || secrets.BPRW_LINK }}
           TUNNEL_LINK: ${{ inputs.tunnel_link || secrets.TUNNEL_LINK }}
           TEST_LINK: ${{ inputs.test_link || secrets.TEST_LINK }}
           PANEL_PASSWORD: ${{ inputs.panel_password || secrets.PANEL_PASSWORD }}
-          XUI_USERNAME: ${{ vars.XUI_USERNAME }}
-          XUI_PASSWORD: ${{ secrets.XUI_PASSWORD }}
           XRAY_PANEL: ${{ inputs.xray_panel != 'default' && inputs.xray_panel || vars.XRAY_PANEL }}
           REBECCA_NODE_BUNDLE: ${{ inputs.rebecca_node_bundle || secrets.REBECCA_NODE_BUNDLE }}
           REBECCA_NODE_TO_MASTER: ${{ inputs.rebecca_node_to_master != 'default' && inputs.rebecca_node_to_master || vars.REBECCA_NODE_TO_MASTER }}
@@ -199,7 +167,3 @@ jobs:
           SLIPGATE_USER: ${{ vars.SLIPGATE_USER }}
           SLIPGATE_DISABLE: ${{ vars.SLIPGATE_DISABLE }}
           SLIPGATE_NAIVE_DOMAIN: ${{ vars.SLIPGATE_NAIVE_DOMAIN }}
-          MASTERDNS: ${{ vars.MASTERDNS }}
-          MASTERDNS_DOMAIN: ${{ vars.MASTERDNS_DOMAIN }}
-          MASTERDNS_ENCRYPTION: ${{ vars.MASTERDNS_ENCRYPTION }}
-          MASTERDNS_CONFIG: ${{ secrets.MASTERDNS_CONFIG || vars.MASTERDNS_CONFIG }}

@@ -1,6 +1,6 @@
 # Fly.io settings for Backpack-Railway. Railway ignores this file.
 #
-# Easiest: run the "Deploy to Fly.io" GitHub Action, or `bash deploy/fly-deploy.sh` (see the README).
+# Easiest: run the "Deploy to Fly.io" GitHub Action, or `bash fly-deploy.sh` (see the README).
 # Both create the app and the volume, set the secrets and deploy ONE machine, and they use your
 # own app name and region in place of the `app` and `primary_region` lines below.
 #
@@ -23,7 +23,7 @@
 #     --ha=false, plus the volume below, keeps it to one machine.
 #   * 512 MB + 512 MB swap: x-ui, xray and BackPack are tight in the 256 MB default.
 #     Fly bills the memory you reserve, about $6 per GB per month: a Rebecca node alone is far
-#     smaller, so deploy/fly-deploy.sh can set 256 with FLY_VM_MEMORY=256 (it rewrites the `memory` line
+#     smaller, so fly-deploy.sh can set 256 with FLY_VM_MEMORY=256 (it rewrites the `memory` line
 #     of its own copy of this file; by hand, edit the line in [[vm]] below).
 
 app = "CHANGE-ME-unique-app-name"
@@ -34,10 +34,6 @@ swap_size_mb = 512
 
 [build]
   dockerfile = "Dockerfile"
-  # Optional parts are built only when asked for. A plain `fly deploy` (or Fly's GitHub integration)
-  # cannot see secrets while building, so name them here (deploy/fly-deploy.sh does it by itself):
-  # [build.args]
-  #   WITH_EZTUNNEL = "yes"    # also: WITH_CTUNNEL, WITH_DNS, WITH_SLIPGATE, WITH_GOOSE
 
 # If the container ever exits, bring it back (the default only retries a few times).
 [[restart]]
@@ -56,14 +52,14 @@ swap_size_mb = 512
   initial_size = "1gb"
 
 # --- public ports ---
-# Keep this part LAST: deploy/fly-deploy.sh replaces everything from the line above to the end of the file
+# Keep this part LAST: fly-deploy.sh replaces everything from the line above to the end of the file
 # with the same ports, adjusted to your settings (PANEL_PORT, SlipGate, Rebecca mode).
 #   7777      the BackPack web panel, https://<app>.fly.dev:7777/<path>/ (only under the secret path
 #             printed in the logs)
 #   the rest  the ports Cloudflare proxies, passed through as they are to the same port in the
 #             container, for your Xray inbounds (TLS, if any, is done by Xray)
-#   2053      the 3x-ui panel, https://<app>.fly.dev:2053/ (never on admin/admin: XUI_PASSWORD, or a
-#             random password in the logs). In Rebecca mode deploy/fly-deploy.sh passes 2053 through as is.
+# 2053 is not here: the 3x-ui panel listens on it (reach it with: fly proxy 2053:2053).
+# fly-deploy.sh adds it in Rebecca mode, where nothing else uses it.
 
 [[services]]
   protocol = "tcp"
@@ -74,17 +70,6 @@ swap_size_mb = 512
 
   [[services.ports]]
     port = 7777
-    handlers = ["tls", "http"]
-
-[[services]]
-  protocol = "tcp"
-  internal_port = 2053
-  auto_stop_machines = "off"
-  auto_start_machines = false
-  min_machines_running = 1
-
-  [[services.ports]]
-    port = 2053
     handlers = ["tls", "http"]
 
 [[services]]

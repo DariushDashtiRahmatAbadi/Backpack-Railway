@@ -35,49 +35,11 @@ else
     cd /app && ./x-ui setting -port 2053
 fi
 
-# The 3x-ui panel can be public (fly.toml publishes 2053), so it never stays on admin/admin:
-# XUI_PASSWORD (with XUI_USERNAME, default admin) is applied at every start; without it, a panel still
-# on admin/admin gets a random password, printed once here. A password changed in the panel stays.
-if [ "$XRAY_PANEL" = sanaei ]; then
-    xui_password=${XUI_PASSWORD:-}
-    if [ -n "$xui_password" ] && { [ "${#xui_password}" -lt 8 ] || [ "$xui_password" = admin ]; }; then
-        echo "WARNING: XUI_PASSWORD is shorter than 8 characters - it is ignored."
-        xui_password=
-    fi
-    if [ -n "$xui_password" ]; then
-        (cd /app && ./x-ui setting -username "${XUI_USERNAME:-admin}" -password "$xui_password") >/dev/null \
-            && echo "[3x-ui] login set from XUI_PASSWORD (user ${XUI_USERNAME:-admin})." \
-            || { echo "ERROR: the 3x-ui password could not be set."; exit 1; }
-    elif ! (cd /app && ./x-ui setting -show 2>/dev/null) | grep -q '^hasDefaultCredential: false'; then
-        xui_password=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(12))')
-        (cd /app && ./x-ui setting -username "${XUI_USERNAME:-admin}" -password "$xui_password") >/dev/null \
-            || { echo "ERROR: the 3x-ui password could not be set."; exit 1; }
-        echo "[3x-ui] new login - user: ${XUI_USERNAME:-admin}  password: $xui_password"
-        echo "[3x-ui] it is shown only now: change it in the panel, or set XUI_PASSWORD."
-    fi
-    unset xui_password XUI_PASSWORD
-fi
-
 # SlipGate: runs next to BackPack, on its own ports, when a domain is set for it (Fly.io only).
-if [ -n "${SLIPGATE_DOMAIN:-}" ] && [ ! -x /opt/slipgate/usr/local/bin/slipgate ]; then
-    echo "WARNING: SLIPGATE_DOMAIN is set, but this image has no SlipGate (built without WITH_SLIPGATE=yes, or not amd64)."
-elif [ -n "${SLIPGATE_DOMAIN:-}" ]; then
+if [ -n "${SLIPGATE_DOMAIN:-}" ]; then
     cp /usr/local/share/backpack-railway/panel-slipgate.conf /etc/supervisor/panel.d/
     echo "SLIPGATE_DOMAIN is set - SlipGate tunnels run next to BackPack."
 fi
-
-# GooseRelayVPN: its own exit server on port 9443, next to BackPack, when GOOSE=yes.
-case "$(printf '%s' "${GOOSE:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in
-    yes|true|1|on)
-        if [ -x /usr/local/bin/goose-server ]; then
-            cp /usr/local/share/backpack-railway/panel-goose.conf /etc/supervisor/panel.d/
-            echo "GOOSE is on - the GooseRelayVPN server runs on port 9443."
-        else
-            echo "WARNING: GOOSE is on, but this image was built without it. Build again with WITH_GOOSE=yes."
-        fi ;;
-    ''|no|false|0|off) ;;
-    *)  echo "WARNING: GOOSE is '$GOOSE'. Use yes or no; GooseRelayVPN stays off." ;;
-esac
 
 # BackPack's protocol helpers (installed while the image was built): say in the log, with
 # one line each, which ones are there and run. Only a report: the build already refuses an image whose
@@ -120,27 +82,6 @@ else
 fi
 if [ -n "$TEST_LINK" ]; then
     echo "TEST_LINK is set - a connection test will run from it."
-fi
-
-# Fly.io: a plain deploy of this fly.toml (ports besides 80/443) gets NO public IP by itself, and then
-# nothing is reachable although every program runs. Look the app's own name up and say so.
-if [ -n "${FLY_APP_NAME:-}" ]; then
-    (
-        host="$FLY_APP_NAME.fly.dev"
-        has() { timeout 10 python3 -I -c 'import socket,sys; socket.getaddrinfo(sys.argv[1], None, getattr(socket, sys.argv[2]))' "$host" "$1" 2>/dev/null; }
-        sleep 20
-        v4=no v6=no
-        has AF_INET && v4=yes
-        has AF_INET6 && v6=yes
-        if [ "$v4" = no ]; then
-            echo "[fly] WARNING: $host has no IPv4 address, so a browser cannot open it (IPv6: $v6)."
-            echo "[fly] Fly dashboard -> app $FLY_APP_NAME -> Overview: assign 'Shared IPv4' (free) and 'Dedicated IPv6' (free)."
-        elif [ "$v6" = no ]; then
-            echo "[fly] $host has IPv4 but no IPv6. For the CDN ports (Cloudflare) also assign 'Dedicated IPv6' (free)."
-        else
-            echo "[fly] public addresses are set: https://$host"
-        fi
-    ) &
 fi
 
 echo "Services are ready to listen on their native ports."

@@ -1,17 +1,11 @@
 #!/bin/bash
-# All ten SlipGate tunnels and MasterDnsVPN, started by start.sh next to BackPack. Variables:
-#   SLIPGATE_DOMAIN       your domain, e.g. example.com (required)
+# All ten SlipGate tunnels, started by start.sh next to BackPack. Variables:
+#   SLIPGATE_DOMAIN       your domain, e.g. example.com
 #   SLIPGATE_USER         optional (default: user1)
 #   SLIPGATE_PASSWORD     optional (default: generated once and kept on the volume)
 #   SLIPGATE_DISABLE      optional, tunnels to leave off, e.g. "soar-direct,naive"
 #   SLIPGATE_NAIVE_DOMAIN optional (default: the domain itself)
-#   MASTERDNS             yes (default) or no
-#   MASTERDNS_DOMAIN      optional (default: m.<domain>)
-#   MASTERDNS_ENCRYPTION  optional: 2 ChaCha20 (default), 3, 4, 5 AES-GCM
-#   MASTERDNS_CONFIG      optional: your server_config.toml, or single "KEY = value" lines
 set -euo pipefail
-# Small DNS answers: on a real Fly.io app, large ones were often lost on the way back and tunnels stalled.
-DNS_MTU=512   # fixed on purpose
 say() { echo "[slipgate] $*"; }
 die() { say "ERROR: $*" >&2; exit 1; }
 
@@ -103,15 +97,15 @@ while read -r tag sub port; do
     esac
     case $transport in
         dnstt)
-            extra="\"dnstt\": {\"mtu\": $DNS_MTU, \"private_key\": \"$DATA/server.key\", \"public_key\": \"$PUB\"}"
-            commands+=("dnstt-server -privkey-file $DATA/server.key -mtu $DNS_MTU $d 127.0.0.1:$port $target") ;;
+            extra="\"dnstt\": {\"mtu\": 1232, \"private_key\": \"$DATA/server.key\", \"public_key\": \"$PUB\"}"
+            commands+=("dnstt-server -privkey-file $DATA/server.key -mtu 1232 $d 127.0.0.1:$port $target") ;;
         slipstream)
             make_cert "$d"
             extra="\"slipstream\": {\"cert\": \"$DATA/certs/$d.crt\", \"key\": \"$DATA/certs/$d.key\"}"
             commands+=("slipstream-server --dns-listen-host 127.0.0.1 --dns-listen-port $port --cert $DATA/certs/$d.crt --key $DATA/certs/$d.key --domain $d --target-address $target") ;;
         vaydns)
-            extra="\"vaydns\": {\"mtu\": $DNS_MTU, \"private_key\": \"$DATA/server.key\", \"public_key\": \"$PUB\"}"
-            commands+=("vaydns-server -udp 127.0.0.1:$port -privkey-file $DATA/server.key -mtu $DNS_MTU -domain $d -upstream $target -idle-timeout 10s -keepalive 2s") ;;
+            extra="\"vaydns\": {\"mtu\": 1232, \"private_key\": \"$DATA/server.key\", \"public_key\": \"$PUB\"}"
+            commands+=("vaydns-server -udp 127.0.0.1:$port -privkey-file $DATA/server.key -mtu 1232 -domain $d -upstream $target -idle-timeout 10s -keepalive 2s") ;;
         soar)
             extra="\"soar\": {\"private_key\": \"$DATA/soar.key\", \"public_key\": \"$SOAR_PUB\"}"
             if [ "$backend" = ssh ]; then
@@ -130,7 +124,7 @@ for tag in naive-socks naive-ssh; do
     [ "$tag" = naive-ssh ] && ssh_needed=1
     tunnels+=("{\"tag\": \"$tag\", \"transport\": \"naive\", \"backend\": \"${tag##*-}\", \"domain\": \"$NAIVE_DOMAIN\", \"enabled\": true, \"naive\": {\"port\": 443}}")
 done
-[ ${#tunnels[@]} -gt 0 ] || die "every SlipGate tunnel is disabled."
+[ ${#tunnels[@]} -gt 0 ] || die "every tunnel is disabled."
 # naive-socks is Caddy itself; only the SSH tunnels need sshd, only the SOCKS ones the proxy.
 
 cat > "$CONF/config.json" <<JSON
@@ -247,8 +241,6 @@ awk '/slipnet:\/\// { if (!seen[$0]++) { if (name != "") print name; print } nam
      /^ *\[/ { name = $0; next }
      NF' "$DATA/links.txt" > "$DATA/links.tmp" && mv "$DATA/links.tmp" "$DATA/links.txt"
 chmod 600 "$DATA/links.txt"
-# shellcheck source=masterdns.sh
-. /usr/local/share/slipgate/masterdns.sh
 print_links() {
     sleep 30
     say "Client configs (they contain the password). Show them again with: slipgate-links"
