@@ -122,5 +122,26 @@ if [ -n "$TEST_LINK" ]; then
     echo "TEST_LINK is set - a connection test will run from it."
 fi
 
+# Fly.io: a plain deploy of this fly.toml (ports besides 80/443) gets NO public IP by itself, and then
+# nothing is reachable although every program runs. Look the app's own name up and say so.
+if [ -n "${FLY_APP_NAME:-}" ]; then
+    (
+        host="$FLY_APP_NAME.fly.dev"
+        has() { timeout 10 python3 -I -c 'import socket,sys; socket.getaddrinfo(sys.argv[1], None, getattr(socket, sys.argv[2]))' "$host" "$1" 2>/dev/null; }
+        sleep 20
+        v4=no v6=no
+        has AF_INET && v4=yes
+        has AF_INET6 && v6=yes
+        if [ "$v4" = no ]; then
+            echo "[fly] WARNING: $host has no IPv4 address, so a browser cannot open it (IPv6: $v6)."
+            echo "[fly] Fly dashboard -> app $FLY_APP_NAME -> Overview: assign 'Shared IPv4' (free) and 'Dedicated IPv6' (free)."
+        elif [ "$v6" = no ]; then
+            echo "[fly] $host has IPv4 but no IPv6. For the CDN ports (Cloudflare) also assign 'Dedicated IPv6' (free)."
+        else
+            echo "[fly] public addresses are set: https://$host"
+        fi
+    ) &
+fi
+
 echo "Services are ready to listen on their native ports."
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf
