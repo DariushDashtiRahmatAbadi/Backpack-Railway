@@ -35,6 +35,29 @@ else
     cd /app && ./x-ui setting -port 2053
 fi
 
+# The 3x-ui panel can be public (fly.toml publishes 2053), so it never stays on admin/admin:
+# XUI_PASSWORD (with XUI_USERNAME, default admin) is applied at every start; without it, a panel still
+# on admin/admin gets a random password, printed once here. A password changed in the panel stays.
+if [ "$XRAY_PANEL" = sanaei ]; then
+    xui_password=${XUI_PASSWORD:-}
+    if [ -n "$xui_password" ] && { [ "${#xui_password}" -lt 8 ] || [ "$xui_password" = admin ]; }; then
+        echo "WARNING: XUI_PASSWORD is shorter than 8 characters - it is ignored."
+        xui_password=
+    fi
+    if [ -n "$xui_password" ]; then
+        (cd /app && ./x-ui setting -username "${XUI_USERNAME:-admin}" -password "$xui_password") >/dev/null \
+            && echo "[3x-ui] login set from XUI_PASSWORD (user ${XUI_USERNAME:-admin})." \
+            || { echo "ERROR: the 3x-ui password could not be set."; exit 1; }
+    elif ! (cd /app && ./x-ui setting -show 2>/dev/null) | grep -q '^hasDefaultCredential: false'; then
+        xui_password=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(12))')
+        (cd /app && ./x-ui setting -username "${XUI_USERNAME:-admin}" -password "$xui_password") >/dev/null \
+            || { echo "ERROR: the 3x-ui password could not be set."; exit 1; }
+        echo "[3x-ui] new login - user: ${XUI_USERNAME:-admin}  password: $xui_password"
+        echo "[3x-ui] it is shown only now: change it in the panel, or set XUI_PASSWORD."
+    fi
+    unset xui_password XUI_PASSWORD
+fi
+
 # SlipGate: runs next to BackPack, on its own ports, when a domain is set for it (Fly.io only).
 if [ -n "${SLIPGATE_DOMAIN:-}" ]; then
     cp /usr/local/share/backpack-railway/panel-slipgate.conf /etc/supervisor/panel.d/

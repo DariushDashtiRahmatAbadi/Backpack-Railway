@@ -1,5 +1,7 @@
 <p align="center"><a href="README.md">English</a> · <b>فارسی</b></p>
 
+> **Fly.io:** پنل 3x-ui در `https://<app>.fly.dev:2053/` عمومی است. secret به نام `XUI_PASSWORD` (حداقل ۸ نویسه؛ `XUI_USERNAME` پیش‌فرض `admin`) را ست کنید، یا رمز تصادفی را که یک بار در لاگ چاپ می‌شود بخوانید. روی `admin`/`admin` نمی‌ماند. این نکته جای توضیح‌های `fly proxy` در پایین است.
+
 <div dir="rtl">
 
 # Backpack-Railway

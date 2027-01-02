@@ -1,5 +1,7 @@
 <p align="center"><b>English</b> · <a href="README_FA.md">فارسی</a></p>
 
+> **Fly.io:** the 3x-ui panel is public at `https://<app>.fly.dev:2053/`. Set the `XUI_PASSWORD` secret (8+ characters; `XUI_USERNAME` defaults to `admin`), or read the random password printed once in the logs. It never stays on `admin`/`admin`. This replaces the `fly proxy` notes below.
+
 # Backpack-Railway
 
 Run the **BackPack** tunnel together with Xray on **Railway** or **Fly.io**: either with the **Sanaei / 3x-ui** panel in the same container, or as a **Rebecca node** that you manage from your own Rebecca panel (for example on your Iran server). **Fork** this project, deploy your fork, and put your tunnel's setup link in a variable. That's it.
