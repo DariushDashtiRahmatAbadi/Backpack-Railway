@@ -250,7 +250,7 @@ CDN_OPEN=""
 for p in 80 8080 8880 2052 2082 2086 2095 443 2053 2083 2087 2096 8443; do
     [ "$p" != "$PANEL_PUBLIC" ] || continue
     if [ "$SG" = yes ] && { [ "$p" = 80 ] || [ "$p" = 443 ]; }; then continue; fi
-    # the 3x-ui panel listens on 2053 (never admin/admin, see entrypoint.sh): publish it over HTTPS
+    # the 3x-ui panel listens on 2053 (login: see entrypoint.sh): publish it over HTTPS
     if [ "$p" = 2053 ] && [ "$panel" != rebecca ]; then service tcp 2053 2053 '["tls", "http"]' >>"$CFG"; continue; fi
     service tcp "$p" "$p" >>"$CFG"
     CDN_OPEN="$CDN_OPEN $p"
@@ -315,7 +315,7 @@ if [ "$panel" = rebecca ]; then
     fi
 else
     say "  3x-ui panel    : https://$APP.fly.dev:2053/"
-    say "                   (login: XUI_PASSWORD, or the random password printed in the logs on first start)"
+    say "                   (first login: admin / admin - change it at once; or set XUI_PASSWORD)"
 fi
 if [ "$PUBLIC" = yes ]; then
     say "  Node port      : public, $NODE_PORT on the app's dedicated IPv4 (fly ips list -a $APP)"

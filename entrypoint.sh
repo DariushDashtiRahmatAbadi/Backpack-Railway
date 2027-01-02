@@ -35,9 +35,9 @@ else
     cd /app && ./x-ui setting -port 2053
 fi
 
-# The 3x-ui panel can be public (fly.toml publishes 2053), so it never stays on admin/admin:
-# XUI_PASSWORD (with XUI_USERNAME, default admin) is applied at every start; without it, a panel still
-# on admin/admin gets a random password, printed once here. A password changed in the panel stays.
+# 3x-ui login: admin / admin by default. It is put back ONCE on a volume that has another login
+# (marker file below); a password changed in the panel afterwards stays. XUI_PASSWORD (8+ characters,
+# with XUI_USERNAME, default admin) is applied at every start instead.
 if [ "$XRAY_PANEL" = sanaei ]; then
     xui_password=${XUI_PASSWORD:-}
     if [ -n "$xui_password" ] && { [ "${#xui_password}" -lt 8 ] || [ "$xui_password" = admin ]; }; then
@@ -48,12 +48,12 @@ if [ "$XRAY_PANEL" = sanaei ]; then
         (cd /app && ./x-ui setting -username "${XUI_USERNAME:-admin}" -password "$xui_password") >/dev/null \
             && echo "[3x-ui] login set from XUI_PASSWORD (user ${XUI_USERNAME:-admin})." \
             || { echo "ERROR: the 3x-ui password could not be set."; exit 1; }
-    elif ! (cd /app && ./x-ui setting -show 2>/dev/null) | grep -q '^hasDefaultCredential: false'; then
-        xui_password=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(12))')
-        (cd /app && ./x-ui setting -username "${XUI_USERNAME:-admin}" -password "$xui_password") >/dev/null \
+    elif [ ! -f /etc/x-ui/.default-login ]; then
+        (cd /app && ./x-ui setting -username admin -password admin) >/dev/null \
             || { echo "ERROR: the 3x-ui password could not be set."; exit 1; }
-        echo "[3x-ui] new login - user: ${XUI_USERNAME:-admin}  password: $xui_password"
-        echo "[3x-ui] it is shown only now: change it in the panel, or set XUI_PASSWORD."
+        touch /etc/x-ui/.default-login
+        echo "[3x-ui] login is admin / admin."
+        echo "[3x-ui] WARNING: the panel is public - change this password now."
     fi
     unset xui_password XUI_PASSWORD
 fi

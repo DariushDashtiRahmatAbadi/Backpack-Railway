@@ -58,8 +58,8 @@ swap_size_mb = 512
 #             printed in the logs)
 #   the rest  the ports Cloudflare proxies, passed through as they are to the same port in the
 #             container, for your Xray inbounds (TLS, if any, is done by Xray)
-#   2053      the 3x-ui panel, https://<app>.fly.dev:2053/ (set XUI_PASSWORD, or read the random
-#             first password in the logs). In Rebecca mode it is a plain CDN port.
+#   2053      the 3x-ui panel, https://<app>.fly.dev:2053/ (first login admin/admin, change it
+#             at once; or set XUI_PASSWORD). In Rebecca mode it is a plain CDN port.
 
 [[services]]
   protocol = "tcp"

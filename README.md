@@ -1,6 +1,6 @@
 <p align="center"><b>English</b> · <a href="README_FA.md">فارسی</a></p>
 
-> **Fly.io:** the 3x-ui panel is public at `https://<app>.fly.dev:2053/`. Set the `XUI_PASSWORD` secret (8+ characters; `XUI_USERNAME` defaults to `admin`), or read the random password printed once in the logs. It never stays on `admin`/`admin`. This replaces the `fly proxy` notes below.
+> **Fly.io:** the 3x-ui panel is public at `https://<app>.fly.dev:2053/`. The first login is `admin` / `admin`: **change it at once**, or set the `XUI_PASSWORD` secret (8+ characters). This replaces the `fly proxy` notes below.
 
 # Backpack-Railway
 
