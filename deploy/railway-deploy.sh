@@ -51,7 +51,7 @@ case "$(lower "${GOOSE:-}")" in
     no|false|0|off) GOOSE=no ;;
     *) die "GOOSE is '$GOOSE'. Use yes or no." ;;
 esac
-for name in BPRW_LINK PANEL_PORT REBECCA_NODE_PORT DOMAIN_PORT; do
+for name in PANEL_PORT REBECCA_NODE_PORT DOMAIN_PORT; do
     [ -z "${!name:-}" ] || valid_port "${!name}" || die "$name must be a number from 1 to 65535."
 done
 PUBLIC=no
@@ -129,7 +129,7 @@ set_var() {  # <name> <value>; the value goes through stdin, never the command l
         || die "Could not set $1."
 }
 set_names=()
-for name in CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE TUNNEL_LINK TEST_LINK PANEL_PASSWORD PANEL_PORT XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR \
+for name in BPRW_LINK CTUNNEL_LINK CTUNNEL_TEST_LINK EZTUNNEL_CODE TUNNEL_LINK TEST_LINK PANEL_PASSWORD PANEL_PORT XRAY_PANEL BACKPACK_WEBUI BACKPACK_MONITOR \
             REBECCA_NODE_PORT REBECCA_NODE_BUNDLE REBECCA_NODE_PUBLIC REBECCA_NODE_TO_MASTER \
             REBECCA_CONTROL_BOOTSTRAP GOOSE; do
     [ -n "${!name:-}" ] || continue

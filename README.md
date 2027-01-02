@@ -18,6 +18,8 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 | **Blitz.cloud** | Not allowed by its terms | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (optional) | Fly.io only | [SlipGate](#slipgate) |
 
+> **Lean builds:** optional parts (EZTunnel, C-Tunnel, DNS clients, SlipGate, Goose, the Rebecca node) are built only when their variable is set. Railway sees variables while building. A plain `fly deploy` does not: add `[build.args]` to `fly.toml` (e.g. `WITH_REBECCA = "yes"`) or use `deploy/fly-deploy.sh`.
+
 ## Contents
 
 - [What does this project do?](#what-does-this-project-do)
@@ -452,6 +454,8 @@ sudo bprw apply best --ports 443,8443=2053
 `sudo bprw` alone opens a menu (arrows, space to mark tests, Enter, q to go back) with a tree-style tunnel builder (core → family → method). The public IP is detected automatically.
 
 `sudo bprw panel` starts a web panel and prints its address and password (port 7788, HTTPS with the server's own certificate): build, stop, restart, remove and read the log of tunnels, run selected tests, show the links and their QR codes. `sudo bprw qr` does the same in the terminal: the `BPRW_LINK`, the SOCKS5 links of running DNS proxies and, after a DNS test, SlipNet's `slipnet://` links.
+
+The panel's "foreign server variables" section (متغیرهای سرور خارج) turns a form into text to paste into Railway or Fly.io. The values stay in the browser: nothing is saved or sent.
 
 Every tunnel is its own process (`bprw-tunnel@NAME`), so several run at once; the `bprw` service holds the control channel and the panel. Without systemd run `sudo bprw daemon`.
 

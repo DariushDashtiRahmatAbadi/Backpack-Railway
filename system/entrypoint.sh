@@ -12,6 +12,10 @@ case "$(printf '%s' "${XRAY_PANEL:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[
         exit 1 ;;
 esac
 export XRAY_PANEL
+if [ "$XRAY_PANEL" = rebecca ] && [ ! -x /opt/rebecca/node/rebecca-node ]; then
+    echo "ERROR: XRAY_PANEL=rebecca, but this image was built without the Rebecca node. Build again with WITH_REBECCA=yes (Fly.io: [build.args] in fly.toml, or deploy/fly-deploy.sh)."
+    exit 1
+fi
 echo "Panel: $XRAY_PANEL (variable XRAY_PANEL)"
 
 mkdir -p /etc/x-ui /etc/backpack /etc/supervisor/panel.d
@@ -36,7 +40,9 @@ else
 fi
 
 # SlipGate: runs next to BackPack, on its own ports, when a domain is set for it (Fly.io only).
-if [ -n "${SLIPGATE_DOMAIN:-}" ]; then
+if [ -n "${SLIPGATE_DOMAIN:-}" ] && [ ! -x /opt/slipgate/usr/local/bin/slipgate ]; then
+    echo "WARNING: SLIPGATE_DOMAIN is set, but this image has no SlipGate (built without WITH_SLIPGATE=yes, or not amd64)."
+elif [ -n "${SLIPGATE_DOMAIN:-}" ]; then
     cp /usr/local/share/backpack-railway/panel-slipgate.conf /etc/supervisor/panel.d/
     echo "SLIPGATE_DOMAIN is set - SlipGate tunnels run next to BackPack."
 fi
@@ -44,6 +50,8 @@ fi
 # GooseRelayVPN: its own exit server on port 9443, next to BackPack, when GOOSE=yes.
 case "$(printf '%s' "${GOOSE:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in
     yes|true|1|on)
+        [ -x /usr/local/bin/goose-server ] || echo "WARNING: GOOSE is on, but this image was built without it (WITH_GOOSE=yes)."
+        [ ! -x /usr/local/bin/goose-server ] ||
         cp /usr/local/share/backpack-railway/panel-goose.conf /etc/supervisor/panel.d/
         echo "GOOSE is on - the GooseRelayVPN server runs on port 9443." ;;
     ''|no|false|0|off) ;;

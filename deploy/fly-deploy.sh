@@ -261,24 +261,32 @@ fi
 grep -q "^[[:space:]]*memory = \"${VM_MEMORY}mb\"\$" "$CFG" || die "fly.toml must keep the 'memory = ...' line of its [[vm]] section."
 
 # The Iran-side CLI writes the cores it uses into its link; cores it does not use are not built.
-with_ez=yes with_ct=yes with_dns=yes
+with_ez=no with_ct=no with_dns=no
 cores=$(printf '%s' "${BPRW_LINK:-}" | python3 -I -c 'import base64, json, sys
 raw = "".join(sys.stdin.read().split()).strip(chr(34) + chr(39))
 if raw.startswith("bprw://"):
     raw = raw[7:]
     print(" ".join(json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))).get("c", [])))' 2>/dev/null || true)
 if [ -n "$cores" ]; then
-    case " $cores " in *" eztunnel "*) ;; *) with_ez=no ;; esac
-    case " $cores " in *" ctunnel "*) ;; *) with_ct=no ;; esac
-    case " $cores " in *" dns "*) ;; *) with_dns=no ;; esac
+    case " $cores " in *" eztunnel "*) with_ez=yes ;; esac
+    case " $cores " in *" ctunnel "*) with_ct=yes ;; esac
+    case " $cores " in *" dns "*) with_dns=yes ;; esac
+elif [ -n "${BPRW_LINK:-}" ] && [ "$BPRW_LINK" != off ] || grep -qw BPRW_LINK <<<"$app_secrets"; then
+    # a link set earlier cannot be read back, so its cores are unknown: build them
+    with_ez=yes with_ct=yes with_dns=yes
 fi
 # EZTunnel of EZTUNNEL_CODE is the same program, whatever the link says.
 if [ -n "${EZTUNNEL_CODE:-}" ] || grep -qw EZTUNNEL_CODE <<<"$app_secrets"; then with_ez=yes; fi
 # The same for C-Tunnel's own links.
 if [ -n "${CTUNNEL_LINK:-}${CTUNNEL_TEST_LINK:-}" ] || grep -qwE 'CTUNNEL_LINK|CTUNNEL_TEST_LINK' <<<"$app_secrets"; then with_ct=yes; fi
 
+# XRAY_PANEL given now, or else left from an earlier deploy (its value cannot be read back).
+with_rb=no
+if [ "$panel" = rebecca ] || { [ -z "$panel" ] && grep -qw XRAY_PANEL <<<"$app_secrets"; }; then with_rb=yes; fi
+
 args=(deploy --config "$CFG" --app "$APP" --remote-only --ha=false
-      --build-arg "WITH_EZTUNNEL=$with_ez" --build-arg "WITH_CTUNNEL=$with_ct" --build-arg "WITH_DNS=$with_dns")
+      --build-arg "WITH_EZTUNNEL=$with_ez" --build-arg "WITH_CTUNNEL=$with_ct" --build-arg "WITH_DNS=$with_dns"
+      --build-arg "WITH_SLIPGATE=$SG" --build-arg "WITH_GOOSE=$GR" --build-arg "WITH_REBECCA=$with_rb")
 # --env and the edited config only last for one deploy, so both always match each other.
 if [ -n "${PANEL_PORT:-}" ]; then
     args+=(--env "PANEL_PORT=$PANEL_PORT")
